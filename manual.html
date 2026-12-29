@@ -6,8 +6,8 @@
 <body><a class="skip" href="#main">Skip to the content</a>
 <header class="top"><button id="toggle" type="button" aria-controls="side" aria-expanded="false">Contents</button><a class="home" href="manual.html"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="3"><path d="M6 29V9a6 6 0 0 1 6-6h8a6 6 0 0 1 6 6v20M2 29h28"/><circle cx="16" cy="14" r="3"/><path d="M16 17v7"/></g></svg><span>Casdoor <small>Lean Foundry fork</small></span></a>
 <nav aria-label="Site"><a href="https://github.com/casdoor/casdoor">Original project</a><a href="https://github.com/LeanFoundry/casdoor">GitHub</a><a href="https://leanfoundry.github.io/">Lean Foundry</a></nav></header>
-<nav id="side" aria-label="Contents"><a href="#need">What you need</a><a href="#install">1. Install</a><a href="#people">2. People</a><a href="#app">3. Connect an app</a><a href="#google">4. Sign in with Google</a><a href="#gconsole" class=sub>In Google Cloud</a><a href="#gcasdoor" class=sub>In Casdoor</a><a href="#mfa">5. Second factor</a><a href="#helm">Kubernetes</a><a href="#care">Look after it</a><a href="#update" class=sub>Update</a><a href="#backup" class=sub>Back up</a><a href="#restore" class=sub>Restore</a><a href="#password" class=sub>Lost admin password</a><a href="#differs">What this fork changes</a><a href="#trouble">Problems</a></nav>
-<main id="main"><div class="manual"><h1>Casdoor fork manual</h1><p>Install the server, add people and connect your apps, so that everybody signs in once. Replace <code>idp.example.com</code> with your own domain everywhere.</p>
+<nav id="side" aria-label="Contents"><a href="#need">What you need</a><a href="#install">1. Install</a><a href="#org">2. Organization</a><a href="#app">3. Connect an app</a><a href="#people">4. People</a><a href="#google">5. Sign in with Google</a><a href="#gconsole" class=sub>In Google Cloud</a><a href="#gcasdoor" class=sub>In Casdoor</a><a href="#mfa">6. Second factor</a><a href="#helm">Kubernetes</a><a href="#care">Look after it</a><a href="#update" class=sub>Update</a><a href="#backup" class=sub>Back up</a><a href="#restore" class=sub>Restore</a><a href="#password" class=sub>Lost admin password</a><a href="#differs">What this fork changes</a><a href="#trouble">Problems</a></nav>
+<main id="main"><div class="manual"><h1>Casdoor fork manual</h1><p>Install the server, connect your apps and add people, so that everybody signs in once. Replace <code>idp.example.com</code> with your own domain everywhere.</p>
 <div class="fork"><b>This is a fork, not the original Casdoor</b><p>Lean Foundry maintains it, starting from Casdoor v4.27.1. The Casdoor project doesn’t support it. The original is at <a href="https://github.com/casdoor/casdoor">github.com/casdoor/casdoor</a>.</p></div>
 <section id="need"><h2>What you need</h2><ul>
 <li>A Linux server with <a href="https://docs.docker.com/engine/install/">Docker</a> and its Compose plugin.</li>
@@ -21,12 +21,9 @@ docker compose up -d</code></pre>
 <p>Two containers start: Casdoor, and <a href="https://caddyserver.com/">Caddy</a>, which gets the HTTPS certificate. Only Caddy’s ports are open to the internet.</p>
 <p>Show the password that the fourth line made:</p><pre tabindex="0"><code>grep ADMIN_PASSWORD .env</code></pre>
 <p>Open <code>https://idp.example.com</code> and sign in as <code>admin</code>.</p></section>
-<section id="people"><h2>2. Add people</h2><p>People and apps belong to an organization. Make one for your family or team:</p><ol>
+<section id="org"><h2>2. Make an organization</h2><p>People and apps belong to an organization. Make one for your family or team:</p><ol>
 <li>Open <b>User Management → Organizations</b> and press <b>Add</b>.</li><li>Type a name in lower case, such as <code>home</code>, and a display name.</li><li>Press <b>Save</b>.</li></ol>
-<figure class=""><img class="shot" src="img/org.webp" width="1440" height="820" alt="New organization with the name home and the display name Home" loading="lazy"></figure>
-<p class="warn">Never add people to <b>built-in</b>. Everybody in that organization can administer the whole server.</p>
-<ol><li>At the top of the page, change <b>All</b> to your organization.</li><li>Open <b>Users</b> and press <b>Add</b>.</li><li>Fill in the name, display name and email address.</li><li>Replace the password. The form starts with <code>123</code>.</li><li>Check that <b>Is admin</b> is off, then press <b>Save</b>.</li></ol>
-<figure class=""><img class="shot" src="img/user.webp" width="1440" height="860" alt="New user Budi in the organization Home, with Is admin off" loading="lazy"></figure></section>
+<figure class=""><img class="shot" src="img/org.webp" width="1440" height="820" alt="New organization with the name home and the display name Home" loading="lazy"></figure></section>
 <section id="app"><h2>3. Connect an app</h2><p>This works for any app that supports OpenID Connect. The app’s own manual names its redirect URL, often called callback URL.</p><ol>
 <li>Open <b>Identity → Applications</b> and press <b>Add</b>.</li><li>On <b>Basic</b>, choose your organization, then type a name and a display name. Press <b>Save</b>.</li>
 <li>On <b>OIDC/OAuth</b>, remove the example under <b>Redirect URLs</b>. Type the app’s redirect URL and press Enter.</li></ol>
@@ -39,7 +36,12 @@ docker compose up -d</code></pre>
 <tr><th scope="row">Client ID and secret</th><td>From the <b>OIDC/OAuth</b> tab</td></tr>
 <tr><th scope="row">Scopes</th><td><code>openid profile email</code></td></tr></tbody></table>
 <p style="margin-top:1.5rem">If the app lets you choose how it recognizes people, choose the email address. A username such as <code>admin</code> could match a local account of that app.</p></section>
-<section id="google"><h2>4. Sign in with Google</h2><p>Optional. People you added in step 2 can then use their Google account, if it has the same email address.</p>
+<section id="people"><h2>4. Add people</h2><p>Casdoor accepts people only after their organization has an application, so do step 3 first.</p>
+<p class="warn">Never add people to <b>built-in</b>. Everybody in that organization can administer the whole server.</p>
+<ol><li>Open <b>User Management → Users</b> and press <b>Add</b>.</li><li>Choose your organization.</li><li>Fill in the name, display name, email address and a password.</li><li>Press <b>Save</b>.</li></ol>
+<figure class=""><img class="shot" src="img/user.webp" width="1440" height="860" alt="New user Eka in the organization Home" loading="lazy"></figure>
+<p>Without a password, the person can only sign in another way, such as Google.</p></section>
+<section id="google"><h2>5. Sign in with Google</h2><p>Optional. People you added in step 4 can then use their Google account, if it has the same email address.</p>
 <h3 id="gconsole">In Google Cloud</h3><ol>
 <li>Open <a href="https://console.cloud.google.com/">console.cloud.google.com</a> and create a project.</li>
 <li>Open <b>Google Auth Platform</b>, press <b>Get started</b> and choose the audience <b>External</b>.</li>
@@ -53,7 +55,7 @@ docker compose up -d</code></pre>
 <figure class=""><img class="shot" src="img/approv.webp" width="1184" height="480" alt="The Providers tab with Google, Can signin on and the binding rule Email" loading="lazy"></figure>
 <p>The sign-in page now offers Google. The password form moves behind <b>Internal user</b>.</p>
 <figure class="narrow"><img class="shot" src="img/signin2.webp" width="480" height="580" alt="The sign-in page with Sign in with Google, and the opened Internal user form" loading="lazy"></figure></section>
-<section id="mfa"><h2>5. Add a second factor</h2><p>Do this for <code>admin</code> first. Each person sets up their own:</p><ol>
+<section id="mfa"><h2>6. Add a second factor</h2><p>Do this for <code>admin</code> first. Each person sets up their own:</p><ol>
 <li>Open the menu at the top right, then <b>My Account</b>.</li><li>Under <b>Multi-factor authentication</b>, press <b>Setup</b> next to <b>app</b>.</li></ol>
 <figure class=""><img class="shot" src="img/account.webp" width="1184" height="720" alt="My Account with the Setup buttons for email and app" loading="lazy"></figure>
 <ol start="3"><li>Enter your password and scan the code with an authenticator app on your phone.</li><li>Type the six digits that the app shows.</li><li>Keep the recovery code somewhere other than your phone, then press <b>Enable</b>.</li></ol>
