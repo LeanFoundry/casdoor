@@ -787,7 +787,6 @@ func (c *ApiController) SetPassword() {
 	targetUser.LastChangePasswordTime = util.GetCurrentTime()
 
 	_, err = object.UpdateUser(userId, targetUser, []string{"password", "password_salt", "need_update_password", "password_type", "last_change_password_time", "mfa_remember_deadline", "mfa_remember_secret"}, false)
-
 	if err != nil {
 		c.ResponseError(err.Error())
 		return

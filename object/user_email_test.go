@@ -15,8 +15,9 @@
 package object
 
 import (
-	"github.com/xorm-io/core"
 	"testing"
+
+	"github.com/xorm-io/core"
 )
 
 func TestEmailIgnoresCase(t *testing.T) {

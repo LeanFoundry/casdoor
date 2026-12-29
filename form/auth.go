@@ -49,7 +49,7 @@ type AuthForm struct {
 	// the state the identity provider sent back, which some providers want again in later requests
 	CallbackState string `json:"callbackState"`
 
-	EmailCode   string `json:"emailCode"`
+	EmailCode string `json:"emailCode"`
 
 	AutoSignin bool `json:"autoSignin"`
 

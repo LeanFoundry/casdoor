@@ -251,5 +251,4 @@ func InitAPI() {
 	web.Router("/orgs/:organization/.well-known/jwks", &controllers.RootController{}, "*:GetJwksByOrganization")
 	web.Router("/.well-known/openid-configuration/orgs/:organization", &controllers.RootController{}, "GET:GetOidcDiscoveryByOrganization")
 	web.Router("/.well-known/oauth-authorization-server/orgs/:organization", &controllers.RootController{}, "GET:GetOidcDiscoveryByOrganization")
-
 }

@@ -338,7 +338,6 @@ func TestApiDenyIsLimitedToItsActions(t *testing.T) {
 			t.Errorf("CheckApiPermission(%s) = %v, want %v", method, got, want)
 		}
 	}
-
 }
 
 func TestPermissionWithoutStateStaysActive(t *testing.T) {

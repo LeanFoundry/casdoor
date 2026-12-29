@@ -15,9 +15,10 @@
 package object
 
 import (
-	"github.com/xorm-io/core"
 	"sync"
 	"testing"
+
+	"github.com/xorm-io/core"
 )
 
 func TestIncrementalUserId(t *testing.T) {
