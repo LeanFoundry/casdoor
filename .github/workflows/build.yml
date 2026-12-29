@@ -4,9 +4,6 @@ env:
   GO_VERSION: "1.26.10"
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
 
 jobs:
@@ -92,7 +89,7 @@ jobs:
           done
           exit 1
 
-      # CI and local `make lint` both use the repo's gofumpt-only golangci-lint config.
+      # Uses the repo's gofumpt-only golangci-lint config.
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9.2.0
         with:

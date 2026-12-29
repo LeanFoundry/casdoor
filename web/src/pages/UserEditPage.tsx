@@ -188,7 +188,11 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
     await submitEdit({
       mode,
       record: Setting.deepCopy(user),
-      add: (record) => UserBackend.addUser(record),
+      // the server replaces "123" with the default password of the organization
+      add: (record) => {
+        const hasDefaultPassword = userOrganization?.name === record.owner && !!userOrganization?.defaultPassword;
+        return UserBackend.addUser({...record, password: record.password || (hasDefaultPassword ? "123" : "")});
+      },
       update: (record) => UserBackend.updateUser(organizationName, userName, record),
       onSaved: () => {
         setMode("edit");
