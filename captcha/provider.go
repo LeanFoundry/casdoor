@@ -14,42 +14,21 @@
 
 package captcha
 
-import "fmt"
+import "net/http"
 
 type CaptchaProvider interface {
 	VerifyCaptcha(token, clientId, clientSecret, clientId2 string) (bool, error)
 }
 
-func GetCaptchaProvider(captchaType string, endpoint string) CaptchaProvider {
+func GetCaptchaProvider(captchaType string, endpoint string, client *http.Client) CaptchaProvider {
 	switch captchaType {
 	case "Default":
 		return NewDefaultCaptchaProvider()
-	case "reCAPTCHA":
-		return NewReCaptchaProvider()
-	case "reCAPTCHA v2":
-		return NewReCaptchaProvider()
-	case "reCAPTCHA v3":
-		return NewReCaptchaV3Provider()
-	case "Aliyun Captcha":
-		return NewAliyunCaptchaProvider()
-	case "hCaptcha":
-		return NewHCaptchaProvider()
-	case "GEETEST":
-		return NewGEETESTCaptchaProvider()
 	case "Cloudflare Turnstile":
 		return NewCloudflareTurnstileProvider()
 	case "ALTCHA":
-		return NewAltchaProvider(endpoint)
+		return NewAltchaProvider(endpoint, client)
 	}
 
 	return nil
-}
-
-func VerifyCaptchaByCaptchaType(captchaType, endpoint, token, clientId, clientSecret, clientId2 string) (bool, error) {
-	provider := GetCaptchaProvider(captchaType, endpoint)
-	if provider == nil {
-		return false, fmt.Errorf("invalid captcha provider: %s", captchaType)
-	}
-
-	return provider.VerifyCaptcha(token, clientId, clientSecret, clientId2)
 }

@@ -9,17 +9,14 @@ import {useAccount} from "@/hooks/use-account";
 import {useRequestOrganization} from "@/hooks/use-organization";
 import * as ApplicationBackend from "@/backend/ApplicationBackend";
 import * as Setting from "@/lib/setting";
-import {isDelegatedAdmin} from "@/lib/delegated-admin";
 import {newApplication} from "@/pages/defaults";
 
-export default function ApplicationListPage({formItems}: {formItems?: any[]} = {}) {
+export default function ApplicationListPage() {
   const {account} = useAccount();
   const navigate = useNavigate();
   const organizationName = useRequestOrganization();
   const isGlobal = account ? Setting.isDefaultOrganizationSelected(account) : false;
   const [copying, setCopying] = React.useState("");
-  // a delegated admin only changes the settings of their applications
-  const delegated = isDelegatedAdmin(account);
 
   /**
    * "Duplicate" saves a copy right away and opens it, as the antd page does.
@@ -53,14 +50,6 @@ export default function ApplicationListPage({formItems}: {formItems?: any[]} = {
     linkColumn({dataIndex: "name", to: (r) => `/applications/${r.organization}/${r.name}`, width: 170}),
     dateColumn(),
     textColumn({dataIndex: "displayName", title: i18next.t("general:Display name"), searchable: true, width: 180}),
-    {
-      ...textColumn({dataIndex: "category", title: i18next.t("general:Category"), width: 120, searchable: true}),
-      // antd greys every category but "Agent"
-      render: (value: string) => {
-        const text = value || "Default";
-        return <Badge variant={text === "Agent" ? "success" : "secondary"}>{text}</Badge>;
-      },
-    },
     textColumn({dataIndex: "type", title: i18next.t("general:Type"), width: 110, searchable: true}),
     {
       dataIndex: "logo",
@@ -111,8 +100,6 @@ export default function ApplicationListPage({formItems}: {formItems?: any[]} = {
     <CrudListPage
       title={i18next.t("general:Applications")}
       columns={columns}
-      formType="applications"
-      formItems={formItems}
       deps={[organizationName, isGlobal]}
       fetch={(q) =>
         isGlobal
@@ -129,18 +116,18 @@ export default function ApplicationListPage({formItems}: {formItems?: any[]} = {
           )
       }
       rowActions={(record) => [
-        delegated ? null : {
+        {
           key: "duplicate",
           label: i18next.t("general:Duplicate"),
           loading: copying === record.name,
           onSelect: () => duplicate(record),
         },
       ]}
-      newRecord={account && !delegated ? () => newApplication(account) : undefined}
+      newRecord={account ? () => newApplication(account) : undefined}
       // antd refuses to delete the built-in application
       deleteDisabled={(record) => record.name === "app-built-in"}
       editUrl={(r) => `/applications/${r.organization}/${r.name}`}
-      remove={delegated ? undefined : (r) => ApplicationBackend.deleteApplication(r)}
+      remove={(r) => ApplicationBackend.deleteApplication(r)}
     />
   );
 }

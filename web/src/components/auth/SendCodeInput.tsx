@@ -19,11 +19,8 @@ interface SendCodeInputProps {
   onChange: (value: string) => void;
   /** why the code is sent: "login" | "signup" | "forget" | "mfaSetup" | "mfaAuth" */
   method: string;
-  /** where it is sent: "email" | "phone" */
-  destType: "email" | "phone";
-  /** the email address or phone number itself */
+  /** the email address it is sent to */
   dest: string;
-  countryCode?: string;
   /** "owner/name" of the application, see Setting.getApplicationName */
   applicationId: string;
   /** username the code must belong to, used by the forget-password flow */
@@ -43,9 +40,7 @@ interface SendCodeInputProps {
 
 interface UseSendCodeOptions {
   method: string;
-  destType: "email" | "phone";
   dest: string;
-  countryCode?: string;
   applicationId: string;
   checkUser?: string;
   application?: any;
@@ -62,11 +57,9 @@ interface UseSendCodeOptions {
  * Dynamic/Internet-Only asks the backend whether this user needs a challenge.
  * `captchaModal` has to be rendered for the non-inline captcha to show up.
  */
-export function useSendCode({
+function useSendCode({
   method,
-  destType,
   dest,
-  countryCode = "",
   applicationId,
   checkUser,
   application,
@@ -92,7 +85,7 @@ export function useSendCode({
   const send = (captchaType: string, captchaToken: string, clientSecret: string) => {
     setCaptchaVisible(false);
     if (!dest) {
-      Setting.showMessage("error", i18next.t("login:Please input your Email or Phone!"));
+      Setting.showMessage("error", i18next.t("login:Please input your Email!"));
       return;
     }
     setSending(true);
@@ -101,9 +94,7 @@ export function useSendCode({
       captchaToken,
       clientSecret,
       method,
-      countryCode,
       dest,
-      destType,
       applicationId,
       checkUser ?? "",
     )
@@ -194,9 +185,7 @@ export function SendCodeInput({
   value,
   onChange,
   method,
-  destType,
   dest,
-  countryCode = "",
   applicationId,
   checkUser,
   disabled,
@@ -210,9 +199,7 @@ export function SendCodeInput({
   const [sent, setSent] = React.useState(false);
   const {seconds, sending, request, captchaModal} = useSendCode({
     method,
-    destType,
     dest,
-    countryCode,
     applicationId,
     checkUser,
     application,

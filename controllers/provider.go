@@ -198,10 +198,6 @@ func (c *ApiController) requireProviderSavePermission(provider *object.Provider)
 	return true
 }
 
-func isProviderVisibleToUser(provider *object.Provider, user *object.User) bool {
-	return provider.Owner == "admin" || provider.Owner == user.Owner
-}
-
 func (c *ApiController) getMaskedProviders(providers []*object.Provider, isMaskEnabled bool) []*object.Provider {
 	if isMaskEnabled {
 		return object.GetMaskedProviders(providers, true)
@@ -255,6 +251,11 @@ func (c *ApiController) UpdateProvider() {
 			c.ResponseError(c.T("general:this operation is not allowed in demo mode"))
 			return
 		}
+	}
+
+	if err = object.CheckProviderTypeChange(id, &provider); err != nil {
+		c.ResponseError(err.Error())
+		return
 	}
 
 	c.Data["json"] = wrapActionResponse(object.UpdateProvider(id, &provider))

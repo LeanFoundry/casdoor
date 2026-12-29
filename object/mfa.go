@@ -17,6 +17,7 @@ package object
 import (
 	"fmt"
 
+	"github.com/beego/beego/v2/core/logs"
 	"github.com/casdoor/casdoor/util"
 )
 
@@ -25,10 +26,11 @@ type MfaProps struct {
 	IsPreferred        bool     `json:"isPreferred"`
 	MfaType            string   `json:"mfaType" form:"mfaType"`
 	Secret             string   `json:"secret,omitempty"`
-	CountryCode        string   `json:"countryCode,omitempty"`
 	URL                string   `json:"url,omitempty"`
 	RecoveryCodes      []string `json:"recoveryCodes,omitempty"`
 	MfaRememberInHours int      `json:"mfaRememberInHours"`
+	// Owner is the organization of the user, an email code is looked up in it
+	Owner string `json:"-"`
 }
 
 type MfaInterface interface {
@@ -39,31 +41,23 @@ type MfaInterface interface {
 }
 
 const (
-	EmailType  = "email"
-	SmsType    = "sms"
-	TotpType   = "app"
-	RadiusType = "radius"
-	PushType   = "push"
+	EmailType = "email"
+	TotpType  = "app"
 )
 
 const (
 	MfaSessionUserId = "MfaSessionUserId"
+	MfaSessionTime   = "MfaSessionTime"
 	NextMfa          = "NextMfa"
 	RequiredMfa      = "RequiredMfa"
 )
 
 func GetMfaUtil(mfaType string, config *MfaProps) MfaInterface {
 	switch mfaType {
-	case SmsType:
-		return NewSmsMfaUtil(config)
 	case EmailType:
 		return NewEmailMfaUtil(config)
 	case TotpType:
 		return NewTotpMfaUtil(config)
-	case RadiusType:
-		return NewRadiusMfaUtil(config)
-	case PushType:
-		return NewPushMfaUtil(config)
 	}
 
 	return nil
@@ -74,6 +68,8 @@ func GetMfaUtil(mfaType string, config *MfaProps) MfaInterface {
 const mfaErrorKey = "mfa"
 
 func VerifyMfaWithLimit(user *User, verify func() error, lang string) error {
+	defer lockTries("mfa:" + user.GetId())()
+
 	err := checkVerifyCodeErrorTimes(user, mfaErrorKey, lang)
 	if err != nil {
 		return err
@@ -120,7 +116,7 @@ func MfaRecover(user *User, recoveryCode string) error {
 func GetAllMfaProps(user *User, masked bool) []*MfaProps {
 	mfaProps := []*MfaProps{}
 
-	for _, mfaType := range []string{SmsType, EmailType, TotpType, RadiusType, PushType} {
+	for _, mfaType := range []string{EmailType, TotpType} {
 		mfaProps = append(mfaProps, user.GetMfaProps(mfaType, masked))
 	}
 	return mfaProps
@@ -129,25 +125,7 @@ func GetAllMfaProps(user *User, masked bool) []*MfaProps {
 func (user *User) GetMfaProps(mfaType string, masked bool) *MfaProps {
 	mfaProps := &MfaProps{}
 
-	if mfaType == SmsType {
-		if !user.MfaPhoneEnabled {
-			return &MfaProps{
-				Enabled: false,
-				MfaType: mfaType,
-			}
-		}
-
-		mfaProps = &MfaProps{
-			Enabled:     user.MfaPhoneEnabled,
-			MfaType:     mfaType,
-			CountryCode: user.CountryCode,
-		}
-		if masked {
-			mfaProps.Secret = util.GetMaskedPhone(user.Phone)
-		} else {
-			mfaProps.Secret = user.Phone
-		}
-	} else if mfaType == EmailType {
+	if mfaType == EmailType {
 		if !user.MfaEmailEnabled {
 			return &MfaProps{
 				Enabled: false,
@@ -158,6 +136,7 @@ func (user *User) GetMfaProps(mfaType string, masked bool) *MfaProps {
 		mfaProps = &MfaProps{
 			Enabled: user.MfaEmailEnabled,
 			MfaType: mfaType,
+			Owner:   user.Owner,
 		}
 		if masked {
 			mfaProps.Secret = util.GetMaskedEmail(user.Email)
@@ -181,42 +160,6 @@ func (user *User) GetMfaProps(mfaType string, masked bool) *MfaProps {
 		} else {
 			mfaProps.Secret = user.TotpSecret
 		}
-	} else if mfaType == RadiusType {
-		if !user.MfaRadiusEnabled {
-			return &MfaProps{
-				Enabled: false,
-				MfaType: mfaType,
-			}
-		}
-
-		mfaProps = &MfaProps{
-			Enabled: user.MfaRadiusEnabled,
-			MfaType: mfaType,
-		}
-		if masked {
-			mfaProps.Secret = util.GetMaskedEmail(user.MfaRadiusUsername)
-		} else {
-			mfaProps.Secret = user.MfaRadiusUsername
-		}
-		mfaProps.URL = user.MfaRadiusProvider
-	} else if mfaType == PushType {
-		if !user.MfaPushEnabled {
-			return &MfaProps{
-				Enabled: false,
-				MfaType: mfaType,
-			}
-		}
-
-		mfaProps = &MfaProps{
-			Enabled: user.MfaPushEnabled,
-			MfaType: mfaType,
-		}
-		if masked {
-			mfaProps.Secret = util.GetMaskedEmail(user.MfaPushReceiver)
-		} else {
-			mfaProps.Secret = user.MfaPushReceiver
-		}
-		mfaProps.URL = user.MfaPushProvider
 	}
 
 	if user.PreferredMfaType == mfaType {
@@ -228,7 +171,6 @@ func (user *User) GetMfaProps(mfaType string, masked bool) *MfaProps {
 func DisabledMultiFactorAuth(user *User) error {
 	user.PreferredMfaType = ""
 	user.RecoveryCodes = []string{}
-	user.MfaPhoneEnabled = false
 	user.MfaEmailEnabled = false
 	user.TotpSecret = ""
 	user.MfaRadiusEnabled = false
@@ -237,8 +179,10 @@ func DisabledMultiFactorAuth(user *User) error {
 	user.MfaPushEnabled = false
 	user.MfaPushReceiver = ""
 	user.MfaPushProvider = ""
+	user.MfaRememberDeadline = ""
+	user.MfaRememberSecret = ""
 
-	_, err := updateUser(user.GetId(), user, []string{"preferred_mfa_type", "recovery_codes", "mfa_phone_enabled", "mfa_email_enabled", "totp_secret", "mfa_radius_enabled", "mfa_radius_username", "mfa_radius_provider", "mfa_push_enabled", "mfa_push_receiver", "mfa_push_provider"})
+	_, err := updateUser(user.GetId(), user, []string{"preferred_mfa_type", "recovery_codes", "mfa_email_enabled", "totp_secret", "mfa_radius_enabled", "mfa_radius_username", "mfa_radius_provider", "mfa_push_enabled", "mfa_push_receiver", "mfa_push_provider", "mfa_remember_deadline", "mfa_remember_secret"})
 	if err != nil {
 		return err
 	}
@@ -253,4 +197,27 @@ func SetPreferredMultiFactorAuth(user *User, mfaType string) error {
 		return err
 	}
 	return nil
+}
+
+// LogLostMfaUsers lists the users whose only second factor is of a removed type, they need a
+// recovery code to sign in
+func LogLostMfaUsers() {
+	users := []*User{}
+	err := ormer.Engine.Cols("owner", "name", "totp_secret", "mfa_email_enabled", "recovery_codes").
+		Where("preferred_mfa_type <> ? AND preferred_mfa_type <> ? AND preferred_mfa_type <> ?", "", EmailType, TotpType).Find(&users)
+	if err != nil {
+		logs.Error("LogLostMfaUsers() failed: %v", err)
+		return
+	}
+
+	for _, user := range users {
+		if user.HasMfaFactor() {
+			continue
+		}
+		if len(user.RecoveryCodes) > 0 {
+			logs.Warning("the user %s has no supported MFA method anymore, a sign-in asks for a recovery code", user.GetId())
+		} else {
+			logs.Warning("the user %s has no supported MFA method and no recovery code, sign-ins are refused until the MFA is reset", user.GetId())
+		}
+	}
 }

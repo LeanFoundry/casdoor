@@ -10,24 +10,19 @@ import {FormRow} from "@/components/crud/FormRow";
 import type {ApplicationTabProps} from "@/components/application/types";
 import {enumSelectOptions, type EnumMap} from "@/lib/enum-labels";
 import * as Setting from "@/lib/setting";
-import {EditionNotice} from "@/components/common/EditionNotice";
 
 /** the values the token endpoint matches on, so the RFC URNs are stored as such */
 const GRANT_TYPES = [
   {value: "authorization_code", label: "Authorization Code"},
-  {value: "password", label: "Password"},
   {value: "client_credentials", label: "Client Credentials"},
   {value: "token", label: "Token"},
   {value: "id_token", label: "ID Token"},
   {value: "refresh_token", label: "Refresh Token"},
   {value: "urn:ietf:params:oauth:grant-type:device_code", label: "Device Code"},
-  {value: "urn:ietf:params:oauth:grant-type:jwt-bearer", label: "JWT Bearer"},
-  {value: "urn:ietf:params:oauth:grant-type:token-exchange", label: "Token Exchange"},
   {value: "urn:casdoor:params:oauth:grant-type:verification-code", label: "Verification Code"},
-  {value: "urn:casdoor:params:oauth:grant-type:mobile-one-click", label: "Mobile One-Click"},
 ];
 const TOKEN_FORMATS = ["JWT", "JWT-Empty", "JWT-Custom", "JWT-Standard"];
-const TOKEN_SIGNING_METHODS = ["RS256", "RS512", "ES256", "ES512", "ES384", "SM2"];
+const TOKEN_SIGNING_METHODS = ["RS256", "RS512", "ES256", "ES512", "ES384"];
 const TOKEN_GROUP_FORMATS = [
   {id: "ID", name: "ID (org/group)"},
   {id: "Path", name: "Path (org/parent/group)"},
@@ -45,7 +40,7 @@ const TOKEN_ATTRIBUTE_CATEGORIES: EnumMap = {
 
 /** the user fields an "Existing Field" token attribute may copy */
 const TOKEN_ATTRIBUTE_USER_FIELDS = [
-  "Owner", "Name", "Id", "DisplayName", "Avatar", "Email", "Phone",
+  "Owner", "Name", "Id", "DisplayName", "Avatar", "Email",
   "Tag", "Roles", "Permissions", "permissionNames", "Groups",
 ];
 
@@ -55,7 +50,6 @@ const DEFAULT_CUSTOM_SCOPES = [
   {scope: "profile", displayName: "Profile", description: "Read all user profile data"},
   {scope: "email", displayName: "Email", description: "Access user email addresses (read-only)"},
   {scope: "address", displayName: "Address", description: "Access the user's address information"},
-  {scope: "phone", displayName: "Phone", description: "Access the user's phone number information"},
   {scope: "offline_access", displayName: "Offline Access", description: "Obtain refresh tokens for offline access"},
 ];
 
@@ -98,7 +92,6 @@ export function ApplicationOidcOauthTab({application, updateField}: ApplicationT
           onChange={(v) => updateField("grantTypes", v)}
           options={GRANT_TYPES}
         />
-        {(application.grantTypes ?? []).includes("urn:casdoor:params:oauth:grant-type:mobile-one-click") ? <EditionNotice /> : null}
       </FormRow>
       {/* scopes are ScopeItem objects (name / displayName / description), the
           same three columns antd's ScopeTable edits */}
@@ -277,7 +270,6 @@ export function ApplicationOidcOauthTab({application, updateField}: ApplicationT
           onChange={(v) => updateField("tokenSigningMethod", v)}
           options={TOKEN_SIGNING_METHODS.map((item) => ({id: item, name: item}))}
         />
-        {application.tokenSigningMethod === "SM2" ? <EditionNotice edition="Enterprise" /> : null}
       </FormRow>
       <FormRow block labelKey="application:Token group format">
         <SelectField

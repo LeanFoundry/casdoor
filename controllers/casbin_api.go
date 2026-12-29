@@ -17,6 +17,7 @@ package controllers
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/casdoor/casdoor/object"
 	"github.com/casdoor/casdoor/util"
@@ -68,12 +69,6 @@ func (c *ApiController) Enforce() {
 
 	if enforcerId != "" {
 		enforcer, err := object.GetInitializedEnforcer(enforcerId)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-
-		err = object.CheckEnforcerEdition(enforcer.Enforcer, [][]interface{}{request})
 		if err != nil {
 			c.ResponseError(err.Error())
 			return
@@ -142,6 +137,22 @@ func (c *ApiController) Enforce() {
 		if err != nil {
 			c.ResponseError(err.Error())
 			return
+		}
+
+		// organizations may use the same resource names
+		user, err := object.GetUserOrAppUser(c.GetSessionUsername())
+		if err != nil {
+			c.ResponseError(err.Error())
+			return
+		}
+		if user == nil {
+			c.ResponseError(c.T("auth:Unauthorized operation"))
+			return
+		}
+		if !user.IsGlobalAdmin() {
+			permissions = slices.DeleteFunc(permissions, func(permission *object.Permission) bool {
+				return permission.Owner != user.Owner
+			})
 		}
 	} else if owner != "" {
 		permissions, err = object.GetPermissions(owner)
@@ -215,12 +226,6 @@ func (c *ApiController) BatchEnforce() {
 
 	if enforcerId != "" {
 		enforcer, err := object.GetInitializedEnforcer(enforcerId)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-
-		err = object.CheckEnforcerEdition(enforcer.Enforcer, requests)
 		if err != nil {
 			c.ResponseError(err.Error())
 			return

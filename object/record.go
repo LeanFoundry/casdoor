@@ -17,7 +17,6 @@ package object
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -43,12 +42,11 @@ var secretRecordKeys = []string{
 	"token", "accessToken", "access_token", "refreshToken", "refresh_token", "idToken", "id_token", "registrationAccessToken",
 	"originalToken", "originalRefreshToken", "totpSecret", "masterVerificationCode",
 	"code_verifier", "passcode", "recoveryCode", "recoveryCodes",
+	"id_token_hint", "subject_token", "actor_token", "client_assertion", "assertion", "code", "emailCode",
 }
 
 // secretRecordKeyPatterns match the per-provider OAuth tokens kept in a user's properties
 var secretRecordKeyPatterns = []string{`oauth_[^"&=]*_(?:accessToken|refreshToken)`}
-
-var secretRecordQueries = append([]string{"id_token_hint"}, secretRecordKeys...)
 
 // alwaysLoggedActions lists the actions that are always recorded, even for GET
 // requests when "logPostOnly" is enabled. These endpoints accept GET by design
@@ -58,10 +56,6 @@ var secretRecordQueries = append([]string{"id_token_hint"}, secretRecordKeys...)
 var alwaysLoggedActions = map[string]bool{
 	"logout":     true,
 	"sso-logout": true,
-	// handing out the password of a managed account
-	"get-form-fill-account": true,
-	// handing out the password of a privileged account
-	"reveal-privileged-password": true,
 }
 
 func init() {
@@ -152,12 +146,8 @@ func summarizeMultipartBody(contentType string, body []byte) (string, bool) {
 func NewRecord(ctx *context.Context) (*Record, error) {
 	clientIp := strings.Replace(util.GetClientIpFromRequest(ctx.Request), ": ", "", -1)
 	action := strings.Replace(ctx.Request.URL.Path, "/api/", "", -1)
-	if strings.HasPrefix(action, "notify-payment") {
-		action = "notify-payment"
-	}
 
-	// "id_token_hint" carries a JWT, so it is dropped instead of being persisted in the audit row.
-	requestUri := util.FilterQuery(ctx.Request.RequestURI, secretRecordQueries)
+	requestUri := util.FilterQuery(ctx.Request.RequestURI, secretRecordKeys)
 	if len(requestUri) > 1000 {
 		requestUri = requestUri[0:1000]
 	}
@@ -171,28 +161,21 @@ func NewRecord(ctx *context.Context) (*Record, error) {
 		object = maskSecrets(object)
 	}
 
-	respBytes, err := json.Marshal(ctx.Input.Data()["json"])
-	if err != nil {
-		return nil, err
+	// the data of the answer is left out, and nothing is converted for a record that AddRecord drops
+	var resp struct {
+		Status string `json:"status"`
+		Msg    string `json:"msg"`
 	}
-
-	var resp Response
-	err = json.Unmarshal(respBytes, &resp)
-	if err != nil {
-		return nil, err
-	}
-
-	if action != "buy-product" && action != "notify-payment" {
-		resp.Data = nil
-	}
-
-	dataResp := ""
-	if resp.Data != nil {
-		dataByte, err := json.Marshal(resp.Data)
+	if !isRecordDropped(ctx.Request.Method, action) {
+		respBytes, err := json.Marshal(ctx.Input.Data()["json"])
 		if err != nil {
 			return nil, err
 		}
-		dataResp = fmt.Sprintf(", data:%s", string(dataByte))
+
+		err = json.Unmarshal(respBytes, &resp)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	languageCode := conf.GetAcceptLanguage(ctx.Request.Header.Get("Accept-Language"))
@@ -208,7 +191,7 @@ func NewRecord(ctx *context.Context) (*Record, error) {
 		Language:    languageCode,
 		Object:      object,
 		StatusCode:  200,
-		Response:    fmt.Sprintf("{status:\"%s\", msg:\"%s\"%s}", resp.Status, resp.Msg, dataResp),
+		Response:    fmt.Sprintf("{status:\"%s\", msg:\"%s\"}", resp.Status, resp.Msg),
 		IsTriggered: false,
 	}
 	return &record, nil
@@ -240,16 +223,29 @@ func (record *Record) SetUser(userId string) error {
 	return nil
 }
 
+func isRecordDropped(method string, action string) bool {
+	return logPostOnly && method == "GET" && !alwaysLoggedActions[action]
+}
+
 func addRecord(record *Record) (int64, error) {
 	affected, err := ormer.Engine.Insert(record)
 	return affected, err
 }
 
+// cleanRecordText removes what Postgres refuses to store, the text comes from the request and a failed insert would
+// keep the request out of the audit log. It also drops the half character left by cutting the request URI
+func cleanRecordText(record *Record) {
+	for _, field := range []*string{
+		&record.Owner, &record.Organization, &record.ClientIp, &record.User, &record.Method, &record.RequestUri,
+		&record.Action, &record.Language, &record.Object, &record.Response, &record.Detail,
+	} {
+		*field = strings.ReplaceAll(strings.ToValidUTF8(*field, ""), "\x00", "")
+	}
+}
+
 func AddRecord(record *Record) bool {
-	if logPostOnly {
-		if record.Method == "GET" && !alwaysLoggedActions[record.Action] {
-			return false
-		}
+	if isRecordDropped(record.Method, record.Action) {
+		return false
 	}
 
 	// an empty owner matches no audit log query and no retention policy
@@ -258,20 +254,12 @@ func AddRecord(record *Record) bool {
 	}
 	record.Owner = record.Organization
 	record.Object = maskSecrets(record.Object)
+	cleanRecordText(record)
 
-	errWebhook := SendWebhooks(record)
-	if errWebhook == nil {
-		record.IsTriggered = true
-	} else {
-		fmt.Println(errWebhook)
-	}
-
-	affected, err := addChainedRecord(record)
+	affected, err := addRecord(record)
 	if err != nil {
 		panic(err)
 	}
-
-	sendAuditRecord(record)
 
 	return affected != 0
 }
@@ -308,9 +296,10 @@ func GetPaginationRecords(offset, limit int, field, value, sortField, sortOrder 
 	return records, nil
 }
 
-func GetRecordsByField(record *Record) ([]*Record, error) {
+// GetRecordsByField returns the newest limit records that match the fields set in record
+func GetRecordsByField(record *Record, limit int) ([]*Record, error) {
 	records := []*Record{}
-	err := ormer.Engine.Find(&records, record)
+	err := ormer.Engine.Desc("id").Limit(limit).Find(&records, record)
 	if err != nil {
 		return records, err
 	}
@@ -336,139 +325,4 @@ func CopyRecord(record *Record) *Record {
 		IsTriggered:  record.IsTriggered,
 	}
 	return res
-}
-
-func getFilteredWebhooks(webhooks []*Webhook, organization string, action string) []*Webhook {
-	res := []*Webhook{}
-	for _, webhook := range webhooks {
-		if !webhook.IsEnabled {
-			continue
-		}
-
-		if webhook.SingleOrgOnly {
-			if webhook.Organization != organization {
-				continue
-			}
-		}
-
-		matched := false
-		for _, event := range webhook.Events {
-			if action == event {
-				matched = true
-				break
-			}
-		}
-
-		if matched {
-			res = append(res, webhook)
-		}
-	}
-	return res
-}
-
-func addWebhookRecord(webhook *Webhook, record *Record, statusCode int, respBody string, sendError error) error {
-	if statusCode == 200 {
-		return nil
-	}
-
-	if len(respBody) > 300 {
-		respBody = respBody[0:300]
-	}
-
-	webhookRecord := &Record{
-		Owner:        record.Owner,
-		Name:         util.GenerateId(),
-		CreatedTime:  util.GetCurrentTime(),
-		Organization: record.Organization,
-		User:         record.User,
-
-		Method:      webhook.Method,
-		Action:      "send-webhook",
-		RequestUri:  webhook.Url,
-		StatusCode:  statusCode,
-		Response:    respBody,
-		Language:    record.Language,
-		IsTriggered: false,
-	}
-
-	if sendError != nil {
-		webhookRecord.Response = sendError.Error()
-	}
-
-	_, err := addRecord(webhookRecord)
-
-	return err
-}
-
-func filterRecordObject(object string, objectFields []string) string {
-	var rawObject map[string]interface{}
-	_ = json.Unmarshal([]byte(object), &rawObject)
-
-	if rawObject == nil {
-		return object
-	}
-
-	filteredObject := make(map[string]interface{})
-
-	for _, field := range objectFields {
-		fieldValue, ok := rawObject[field]
-		if !ok {
-			continue
-		}
-		filteredObject[field] = fieldValue
-	}
-
-	return util.StructToJson(filteredObject)
-}
-
-func SendWebhooks(record *Record) error {
-	webhooks, err := getWebhooksByOrganization("")
-	if err != nil {
-		return err
-	}
-
-	errs := []error{}
-	webhooks = getFilteredWebhooks(webhooks, record.Organization, record.Action)
-
-	for _, webhook := range webhooks {
-		record2 := *record
-
-		if len(webhook.ObjectFields) != 0 && webhook.ObjectFields[0] != "All" {
-			record2.Object = filterRecordObject(record.Object, webhook.ObjectFields)
-		}
-
-		var user *User
-		if webhook.IsUserExtended {
-			user, err = getUser(record.Organization, record.User)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("webhook %s: failed to get user: %w", webhook.GetId(), err))
-				continue
-			}
-
-			user, err = GetMaskedUser(user, false, err)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("webhook %s: failed to mask user: %w", webhook.GetId(), err))
-				continue
-			}
-		}
-
-		// Create webhook event for tracking and retry
-		_, err = CreateWebhookEventFromRecord(webhook, &record2, user)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("webhook %s: failed to create event: %w", webhook.GetId(), err))
-			continue
-		}
-
-		// The webhook will be delivered by the background worker
-		// This provides automatic retry and replay capability
-	}
-
-	if len(errs) > 0 {
-		errStrings := []string{}
-		for _, err := range errs {
-			errStrings = append(errStrings, err.Error())
-		}
-		return errors.New(strings.Join(errStrings, " | "))
-	}
-	return nil
 }

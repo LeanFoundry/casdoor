@@ -16,6 +16,9 @@ package cred
 
 import "github.com/alexedwards/argon2id"
 
+// each hash or check takes 64 MiB, a few at once would exceed the memory limit of a small pod
+var argon2idSlot = make(chan struct{}, 1)
+
 type Argon2idCredManager struct{}
 
 func NewArgon2idCredManager() *Argon2idCredManager {
@@ -24,6 +27,9 @@ func NewArgon2idCredManager() *Argon2idCredManager {
 }
 
 func (cm *Argon2idCredManager) GetHashedPassword(password string, salt string) string {
+	argon2idSlot <- struct{}{}
+	defer func() { <-argon2idSlot }()
+
 	hash, err := argon2id.CreateHash(password, argon2id.DefaultParams)
 	if err != nil {
 		return ""
@@ -32,6 +38,9 @@ func (cm *Argon2idCredManager) GetHashedPassword(password string, salt string) s
 }
 
 func (cm *Argon2idCredManager) IsPasswordCorrect(plainPwd string, hashedPwd string, salt string) bool {
+	argon2idSlot <- struct{}{}
+	defer func() { <-argon2idSlot }()
+
 	match, _ := argon2id.ComparePasswordAndHash(plainPwd, hashedPwd)
 	if match || salt == "" {
 		return match

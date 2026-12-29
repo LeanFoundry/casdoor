@@ -15,28 +15,19 @@
 package object
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/url"
-	"os"
-	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/casbin/casbin/v2"
 	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/faceId"
 	"github.com/casdoor/casdoor/i18n"
 	"github.com/casdoor/casdoor/util"
-	"github.com/go-webauthn/webauthn/webauthn"
-	"github.com/xorm-io/builder"
 	"github.com/xorm-io/core"
-	"github.com/xorm-io/xorm"
 )
 
 const (
@@ -81,8 +72,6 @@ type User struct {
 	PermanentAvatar      string     `xorm:"varchar(500)" json:"permanentAvatar"`
 	Email                string     `xorm:"varchar(100) index" json:"email"`
 	EmailVerified        bool       `json:"emailVerified"`
-	Phone                string     `xorm:"varchar(100) index" json:"phone"`
-	CountryCode          string     `xorm:"varchar(6)" json:"countryCode"`
 	Region               string     `xorm:"varchar(100)" json:"region"`
 	Location             string     `xorm:"varchar(100)" json:"location"`
 	Address              []string   `json:"address"`
@@ -213,23 +202,20 @@ type User struct {
 	Custom9         string `xorm:"custom9 text" json:"custom9"`
 	Custom10        string `xorm:"custom10 text" json:"custom10"`
 
-	WebauthnCredentials []webauthn.Credential `xorm:"webauthnCredentials blob" json:"webauthnCredentials"`
-	PreferredMfaType    string                `xorm:"varchar(100)" json:"preferredMfaType"`
-	RecoveryCodes       []string              `xorm:"mediumtext" json:"recoveryCodes"`
-	TotpSecret          string                `xorm:"varchar(100)" json:"totpSecret"`
-	MfaPhoneEnabled     bool                  `json:"mfaPhoneEnabled"`
-	MfaEmailEnabled     bool                  `json:"mfaEmailEnabled"`
-	MfaRadiusEnabled    bool                  `json:"mfaRadiusEnabled"`
-	MfaRadiusUsername   string                `xorm:"varchar(100)" json:"mfaRadiusUsername"`
-	MfaRadiusProvider   string                `xorm:"varchar(100)" json:"mfaRadiusProvider"`
-	MfaPushEnabled      bool                  `json:"mfaPushEnabled"`
-	MfaPushReceiver     string                `xorm:"varchar(100)" json:"mfaPushReceiver"`
-	MfaPushProvider     string                `xorm:"varchar(100)" json:"mfaPushProvider"`
-	MultiFactorAuths    []*MfaProps           `xorm:"-" json:"multiFactorAuths,omitempty"`
-	Invitation          string                `xorm:"varchar(100) index" json:"invitation"`
-	InvitationCode      string                `xorm:"varchar(100) index" json:"invitationCode"`
-	FaceIds             []*FaceId             `json:"faceIds"`
-	Cart                []ProductInfo         `xorm:"mediumtext" json:"cart"`
+	PreferredMfaType  string      `xorm:"varchar(100)" json:"preferredMfaType"`
+	RecoveryCodes     []string    `xorm:"mediumtext" json:"recoveryCodes"`
+	TotpSecret        string      `xorm:"varchar(100)" json:"totpSecret"`
+	MfaEmailEnabled   bool        `json:"mfaEmailEnabled"`
+	MfaRadiusEnabled  bool        `json:"mfaRadiusEnabled"`
+	MfaRadiusUsername string      `xorm:"varchar(100)" json:"mfaRadiusUsername"`
+	MfaRadiusProvider string      `xorm:"varchar(100)" json:"mfaRadiusProvider"`
+	MfaPushEnabled    bool        `json:"mfaPushEnabled"`
+	MfaPushReceiver   string      `xorm:"varchar(100)" json:"mfaPushReceiver"`
+	MfaPushProvider   string      `xorm:"varchar(100)" json:"mfaPushProvider"`
+	MultiFactorAuths  []*MfaProps `xorm:"-" json:"multiFactorAuths,omitempty"`
+	Invitation        string      `xorm:"varchar(100) index" json:"invitation"`
+	InvitationCode    string      `xorm:"varchar(100) index" json:"invitationCode"`
+	FaceIds           []*FaceId   `json:"faceIds"`
 
 	Ldap string `xorm:"ldap varchar(100)" json:"ldap"`
 	// UidNumber is the POSIX uid published by the built-in LDAP server, 0 when unassigned.
@@ -250,6 +236,7 @@ type User struct {
 	MfaAccounts         []MfaAccount     `xorm:"mfaAccounts blob" json:"mfaAccounts"`
 	MfaItems            []*MfaItem       `xorm:"varchar(300)" json:"mfaItems"`
 	MfaRememberDeadline string           `xorm:"varchar(100)" json:"mfaRememberDeadline"`
+	MfaRememberSecret   string           `xorm:"varchar(100)" json:"-"`
 	NeedUpdatePassword  bool             `json:"needUpdatePassword"`
 	IpWhitelist         string           `xorm:"varchar(200)" json:"ipWhitelist"`
 	ApplicationScopes   []ConsentRecord  `xorm:"mediumtext" json:"applicationScopes"`
@@ -265,8 +252,6 @@ type Userinfo struct {
 	EmailVerified bool         `json:"email_verified,omitempty"`
 	Avatar        string       `json:"picture,omitempty"`
 	Address       *OIDCAddress `json:"address,omitempty"`
-	Phone         string       `json:"phone,omitempty"`
-	PhoneNumber   string       `json:"phone_number,omitempty"`
 	RealName      string       `json:"real_name,omitempty"`
 	IsVerified    bool         `json:"is_verified,omitempty"`
 	Groups        []string     `json:"groups,omitempty"`
@@ -361,20 +346,6 @@ func GetGlobalUsers() ([]*User, error) {
 	return users, nil
 }
 
-func GetGlobalUsersWithFilter(cond builder.Cond) ([]*User, error) {
-	users := []*User{}
-	session := ormer.Engine.Desc("created_time")
-	if cond != nil {
-		session = session.Where(cond)
-	}
-	err := session.Find(&users)
-	if err != nil {
-		return nil, err
-	}
-
-	return users, nil
-}
-
 func GetPaginationGlobalUsers(offset, limit int, field, value, sortField, sortOrder string) ([]*User, error) {
 	users := []*User{}
 	session := GetSessionForUser("", offset, limit, field, value, sortField, sortOrder)
@@ -396,11 +367,6 @@ func GetUserCount(owner, field, value string, groupName string) (int64, error) {
 	return session.Count(&User{})
 }
 
-func GetUserCountWithFilter(owner string, cond builder.Cond) (int64, error) {
-	session := GetSession(owner, -1, -1, "", "", "", "")
-	return session.And(cond).Count(&User{})
-}
-
 func GetOnlineUserCount(owner string, isOnline int) (int64, error) {
 	return ormer.Engine.Where("is_online = ?", isOnline).Count(&User{Owner: owner})
 }
@@ -408,34 +374,6 @@ func GetOnlineUserCount(owner string, isOnline int) (int64, error) {
 func GetUsers(owner string) ([]*User, error) {
 	users := []*User{}
 	err := ormer.Engine.Desc("created_time").Find(&users, &User{Owner: owner})
-	if err != nil {
-		return nil, err
-	}
-
-	return users, nil
-}
-
-func GetUsersWithFilter(owner string, cond builder.Cond) ([]*User, error) {
-	users := []*User{}
-	session := ormer.Engine.Desc("created_time")
-	if cond != nil {
-		session = session.Where(cond)
-	}
-	err := session.Find(&users, &User{Owner: owner})
-	if err != nil {
-		return nil, err
-	}
-
-	return users, nil
-}
-
-func GetUsersByTagWithFilter(owner string, tag string, cond builder.Cond) ([]*User, error) {
-	users := []*User{}
-	session := ormer.Engine.Desc("created_time")
-	if cond != nil {
-		session = session.Where(cond)
-	}
-	err := session.Find(&users, &User{Owner: owner, Tag: tag})
 	if err != nil {
 		return nil, err
 	}
@@ -465,16 +403,6 @@ func GetPaginationUsers(owner string, offset, limit int, field, value, sortField
 
 	session := GetSessionForUser(owner, offset, limit, field, value, sortField, sortOrder)
 	err := session.Find(&users)
-	if err != nil {
-		return nil, err
-	}
-	return users, nil
-}
-
-func GetPaginationUsersWithFilter(owner string, offset, limit int, cond builder.Cond) ([]*User, error) {
-	users := []*User{}
-	session := GetSession(owner, offset, limit, "", "", "", "")
-	err := session.And(cond).Find(&users)
 	if err != nil {
 		return nil, err
 	}
@@ -517,64 +445,12 @@ func getUserById(owner string, id string) (*User, error) {
 	}
 }
 
-func getUserByWechatId(owner string, wechatOpenId string, wechatUnionId string) (*User, error) {
-	if wechatUnionId == "" {
-		wechatUnionId = wechatOpenId
-	}
-	user := &User{}
-	existed, err := ormer.Engine.Where("owner = ?", owner).Where("wechat = ? OR wechat = ?", wechatOpenId, wechatUnionId).Get(user)
-	if err != nil {
-		return nil, err
-	}
-
-	if existed {
-		return user, nil
-	} else {
-		return nil, nil
-	}
-}
-
 func GetUserByEmail(owner string, email string) (*User, error) {
 	if owner == "" || email == "" {
 		return nil, nil
 	}
 
-	user := User{Owner: owner, Email: email}
-	existed, err := ormer.Engine.Get(&user)
-	if err != nil {
-		return nil, err
-	}
-
-	if existed {
-		return &user, nil
-	} else {
-		return nil, nil
-	}
-}
-
-func GetUserByWebauthID(webauthId string) (*User, error) {
-	user := User{}
-	existed := false
-	var err error
-
-	if ormer.driverName == "postgres" {
-		existed, err = ormer.Engine.Where(builder.Like{"\"webauthnCredentials\"", webauthId}).Get(&user)
-	} else if ormer.driverName == "mssql" {
-		existed, err = ormer.Engine.Where("CAST(webauthnCredentials AS VARCHAR(MAX)) like ?", "%"+webauthId+"%").Get(&user)
-	} else if ormer.driverName == "sqlite" {
-		existed, err = ormer.Engine.Where("CAST(webauthnCredentials AS text) like ?", "%"+webauthId+"%").Get(&user)
-	} else {
-		existed, err = ormer.Engine.Where("webauthnCredentials like ?", "%"+webauthId+"%").Get(&user)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	if !existed {
-		return nil, fmt.Errorf("user not exist")
-	}
-
-	return &user, err
+	return GetUserByField(owner, "email", email)
 }
 
 func GetUserByEmailOnly(email string) (*User, error) {
@@ -582,75 +458,7 @@ func GetUserByEmailOnly(email string) (*User, error) {
 		return nil, nil
 	}
 
-	user := User{Email: email}
-	existed, err := ormer.Engine.Get(&user)
-	if err != nil {
-		return nil, err
-	}
-
-	if existed {
-		return &user, nil
-	} else {
-		return nil, nil
-	}
-}
-
-func GetUserByPhone(owner string, phone string) (*User, error) {
-	if owner == "" || phone == "" {
-		return nil, nil
-	}
-
-	nationalPhone, regionCode := util.ParseE164Phone(phone)
-
-	user := User{Owner: owner, Phone: nationalPhone, CountryCode: regionCode}
-	existed, err := ormer.Engine.Get(&user)
-	if err != nil {
-		return nil, err
-	}
-
-	if existed {
-		return &user, nil
-	}
-
-	if regionCode == "" {
-		return getUserByNationalPhone(owner, phone)
-	}
-	return nil, nil
-}
-
-// GetUserByPhoneWithCountryCode looks up the user of a phone number typed with the chosen country code,
-// a national number like "0796488996" is normalized the same way as the one stored at signup
-func GetUserByPhoneWithCountryCode(owner string, phone string, countryCode string) (*User, error) {
-	if countryCode != "" && !strings.HasPrefix(phone, "+") {
-		if e164, ok := util.GetE164Number(phone, countryCode); ok {
-			user, err := GetUserByPhone(owner, e164)
-			if user != nil || err != nil {
-				return user, err
-			}
-		}
-	}
-
-	return GetUserByPhone(owner, phone)
-}
-
-func GetUserByPhoneOnly(phone string) (*User, error) {
-	if phone == "" {
-		return nil, nil
-	}
-
-	nationalPhone, regionCode := util.ParseE164Phone(phone)
-
-	user := User{Phone: nationalPhone, CountryCode: regionCode}
-	existed, err := ormer.Engine.Get(&user)
-	if err != nil {
-		return nil, err
-	}
-
-	if existed {
-		return &user, nil
-	} else {
-		return nil, nil
-	}
+	return GetUserByField("", "email", email)
 }
 
 func GetUserByUserId(owner string, userId string) (*User, error) {
@@ -841,7 +649,7 @@ func GetFilteredUser(user *User, isAdmin bool, isAdminOrSelf bool, accountItems 
 			lowerCaseAccountItemName = "region"
 		case "ID card info":
 			{
-				infoKeys := []string{"idCardWithPerson", "idCardFront", "idCardWithPerson"}
+				infoKeys := []string{"idCardBack", "idCardFront", "idCardWithPerson"}
 				for _, infoKey := range infoKeys {
 					if _, ok := user.Properties[infoKey]; ok {
 						user.Properties[infoKey] = ""
@@ -882,27 +690,13 @@ func GetMaskedUsers(users []*User, errs ...error) ([]*User, error) {
 	return users, nil
 }
 
-func getLastUser(owner string) (*User, error) {
-	user := User{Owner: owner}
-	existed, err := ormer.Engine.Desc("created_time", "id").Get(&user)
-	if err != nil {
-		return nil, err
-	}
-
-	if existed {
-		return &user, nil
-	}
-
-	return nil, nil
-}
-
 var userSelfColumns = []string{
-	"owner", "display_name", "avatar", "first_name", "last_name",
+	"owner", "display_name", "real_name", "avatar", "first_name", "last_name",
 	"location", "address", "addresses", "country_code", "region", "language", "affiliation", "title", "id_card_type", "id_card", "homepage", "bio", "tag", "language", "gender", "birthday", "education", "score", "karma", "ranking", "signup_application", "register_type", "register_source",
-	"hash", "is_default_avatar", "properties", "webauthnCredentials", "mfa_items", "last_change_password_time", "managedAccounts", "face_ids", "mfaAccounts",
-	"signin_wrong_times", "last_signin_wrong_time", "groups", "mfa_phone_enabled", "mfa_email_enabled",
-	"type", "need_update_password", "ip_whitelist", "mfa_remember_deadline",
-	"cart", "application_scopes",
+	"hash", "is_default_avatar", "properties", "mfa_items", "last_change_password_time", "managedAccounts", "face_ids", "mfaAccounts",
+	"signin_wrong_times", "last_signin_wrong_time", "groups", "mfa_email_enabled",
+	"type", "need_update_password", "ip_whitelist",
+	"application_scopes",
 }
 
 // userProviderColumns hold the IDs the sign-in by a provider looks the user up with, only the
@@ -921,7 +715,7 @@ var userProviderColumns = []string{
 func GetDefaultUserUpdateColumns(isAdmin bool) []string {
 	columns := append([]string{}, userSelfColumns...)
 	if isAdmin {
-		columns = append(columns, "name", "id", "email", "phone", "country_code", "type", "balance", "balance_credit", "balance_currency", "mfa_items", "register_type", "register_source",
+		columns = append(columns, "name", "id", "email", "type", "balance", "balance_credit", "balance_currency", "mfa_items", "register_type", "register_source",
 			"is_admin", "is_forbidden", "is_deleted", "uid_number", "email_verified", "is_verified")
 		columns = append(columns, userProviderColumns...)
 	}
@@ -975,6 +769,10 @@ func UpdateUser(id string, user *User, columns []string, isAdmin bool) (bool, er
 
 	if user.Password == "***" {
 		user.Password = oldUser.Password
+	}
+
+	if user.Email != oldUser.Email {
+		user.Email = strings.ToLower(user.Email)
 	}
 
 	keepMaskedAccountSecrets(user, oldUser)
@@ -1039,15 +837,6 @@ func UpdateUser(id string, user *User, columns []string, isAdmin bool) (bool, er
 
 func updateUser(id string, user *User, columns []string) (int64, error) {
 	owner, name := util.GetOwnerAndNameFromIdNoCheck(id)
-	err := user.UpdateUserHash()
-	if err != nil {
-		return 0, err
-	}
-
-	// Ensure hash column is included in updates when columns are specified
-	if len(columns) > 0 && !util.InSlice(columns, "hash") {
-		columns = append(columns, "hash")
-	}
 
 	affected, err := ormer.Engine.ID(core.PK{owner, name}).Cols(columns...).Update(user)
 	if err != nil {
@@ -1078,9 +867,8 @@ func UpdateUserForAllFields(id string, user *User) (bool, error) {
 		}
 	}
 
-	err = user.UpdateUserHash()
-	if err != nil {
-		return false, err
+	if user.Email != oldUser.Email {
+		user.Email = strings.ToLower(user.Email)
 	}
 
 	if user.Avatar != oldUser.Avatar && user.Avatar != "" {
@@ -1138,8 +926,9 @@ func AddUser(user *User, lang string) (bool, error) {
 	}
 
 	user.Groups = getOrganizationGroups(user.Owner, user.Groups)
+	user.Email = strings.ToLower(user.Email)
 
-	if CheckUsernameWithEmail(user.Name, lang) != "" {
+	if len(user.Name) > 255 || strings.Contains(user.Name, "/") || !util.ReUserNameStored.MatchString(user.Name) {
 		user.Name = util.GetRandomName()
 	}
 
@@ -1182,7 +971,9 @@ func AddUser(user *User, lang string) (bool, error) {
 	}
 
 	if user.PasswordType == "" || user.PasswordType == "plain" {
-		user.UpdateUserPassword(organization)
+		if err = user.UpdateUserPassword(organization); err != nil {
+			return false, err
+		}
 	}
 
 	if user.CreatedTime == "" {
@@ -1191,11 +982,6 @@ func AddUser(user *User, lang string) (bool, error) {
 
 	if user.UpdatedTime == "" {
 		user.UpdatedTime = user.CreatedTime
-	}
-
-	err = user.UpdateUserHash()
-	if err != nil {
-		return false, err
 	}
 
 	user.PreHash = user.Hash
@@ -1221,13 +1007,6 @@ func AddUser(user *User, lang string) (bool, error) {
 		user.Ranking = int(count + 1)
 	}
 
-	if user.Groups != nil && len(user.Groups) > 0 {
-		_, err = userEnforcer.UpdateGroupsForUser(user.GetId(), user.Groups)
-		if err != nil {
-			return false, err
-		}
-	}
-
 	isUsernameLowered := conf.GetConfigBool("isUsernameLowered")
 	if isUsernameLowered {
 		user.Name = strings.ToLower(user.Name)
@@ -1238,89 +1017,15 @@ func AddUser(user *User, lang string) (bool, error) {
 		return false, err
 	}
 
-	return affected != 0, nil
-}
-
-func AddUsers(users []*User) (bool, error) {
-	if len(users) == 0 {
-		return false, fmt.Errorf("no users are provided")
-	}
-
-	isUsernameLowered := conf.GetConfigBool("isUsernameLowered")
-
-	// organization := GetOrganizationByUser(users[0])
-	for _, user := range users {
-		// this function is only used for syncer or batch upload, so no need to encrypt the password
-		// user.UpdateUserPassword(organization)
-
-		if user.CreatedTime == "" {
-			user.CreatedTime = util.GetCurrentTime()
-		}
-
-		if user.UpdatedTime == "" {
-			user.UpdatedTime = user.CreatedTime
-		}
-
-		err := user.UpdateUserHash()
+	// after the insert, so that a failed one leaves the bindings of the name as they were
+	if user.Groups != nil && len(user.Groups) > 0 {
+		_, err = userEnforcer.UpdateGroupsForUser(user.GetId(), user.Groups)
 		if err != nil {
-			return false, err
-		}
-
-		user.PreHash = user.Hash
-
-		user.PermanentAvatar, err = getPermanentAvatarUrl(user.Owner, user.Name, user.Avatar, true)
-		if err != nil {
-			return false, err
-		}
-
-		if user.Groups != nil && len(user.Groups) > 0 {
-			_, err = userEnforcer.UpdateGroupsForUser(user.GetId(), user.Groups)
-			if err != nil {
-				return false, err
-			}
-		}
-
-		user.Name = strings.TrimSpace(user.Name)
-		if isUsernameLowered {
-			user.Name = strings.ToLower(user.Name)
-		}
-	}
-
-	affected, err := ormer.Engine.Insert(users)
-	if err != nil {
-		if !strings.Contains(err.Error(), "Duplicate entry") {
 			return false, err
 		}
 	}
 
 	return affected != 0, nil
-}
-
-func AddUsersInBatch(users []*User) (bool, error) {
-	if len(users) == 0 {
-		return false, fmt.Errorf("no users are provided")
-	}
-
-	batchSize := conf.GetConfigBatchSize()
-
-	affected := false
-	for i := 0; i < len(users); i += batchSize {
-		start := i
-		end := i + batchSize
-		if end > len(users) {
-			end = len(users)
-		}
-
-		tmp := users[start:end]
-		fmt.Printf("The syncer adds users: [%d - %d]\n", start, end)
-		if ok, err := AddUsers(tmp); err != nil {
-			return false, err
-		} else if ok {
-			affected = true
-		}
-	}
-
-	return affected, nil
 }
 
 func deleteUser(user *User) (bool, error) {
@@ -1407,12 +1112,6 @@ func TerminateUserAccess(user *User) error {
 		return err
 	}
 
-	// The notification is best-effort, the access has already been revoked at this point, so a
-	// slow or failing notification provider must not block or undo it
-	go func() {
-		_ = SendSsoLogoutNotifications(user, sessionIds, tokens)
-	}()
-
 	return nil
 }
 
@@ -1456,7 +1155,82 @@ func DeleteUser(user *User) (bool, error) {
 		}
 	}
 
-	return deleteUser(user)
+	return deleteUserAndReferences(user)
+}
+
+// deleteUserAndReferences also takes the user out of the user lists of roles, permissions and applications, they
+// hold "owner/name" and would give a later account of the same name the access of this one
+func deleteUserAndReferences(user *User) (bool, error) {
+	id := user.GetId()
+
+	session := ormer.Engine.NewSession()
+	defer session.Close()
+
+	if err := session.Begin(); err != nil {
+		return false, err
+	}
+
+	affected, err := session.ID(core.PK{user.Owner, user.Name}).Delete(&User{})
+	if err != nil {
+		return false, err
+	}
+	if affected == 0 {
+		return false, nil
+	}
+
+	roles := []*Role{}
+	if err = session.Find(&roles); err != nil {
+		return false, err
+	}
+	for _, role := range roles {
+		if !util.InSlice(role.Users, id) {
+			continue
+		}
+		role.Users = util.DeleteVal(role.Users, id)
+		if _, err = session.ID(core.PK{role.Owner, role.Name}).Cols("users").Update(role); err != nil {
+			return false, err
+		}
+	}
+
+	permissions := []*Permission{}
+	if err = session.Find(&permissions); err != nil {
+		return false, err
+	}
+	oldPermissions := []*Permission{}
+	newPermissions := []*Permission{}
+	for _, permission := range permissions {
+		if !util.InSlice(permission.Users, id) {
+			continue
+		}
+		oldPermission := *permission
+		permission.Users = util.DeleteVal(permission.Users, id)
+		if _, err = session.ID(core.PK{permission.Owner, permission.Name}).Cols("users").Update(permission); err != nil {
+			return false, err
+		}
+		oldPermissions = append(oldPermissions, &oldPermission)
+		newPermissions = append(newPermissions, permission)
+	}
+
+	applications := []*Application{}
+	if err = session.Find(&applications); err != nil {
+		return false, err
+	}
+	for _, application := range applications {
+		if !util.InSlice(application.ExternalUsers, id) {
+			continue
+		}
+		application.ExternalUsers = util.DeleteVal(application.ExternalUsers, id)
+		if _, err = session.ID(core.PK{application.Owner, application.Name}).Cols("external_users").Update(application); err != nil {
+			return false, err
+		}
+	}
+
+	if err = session.Commit(); err != nil {
+		return false, err
+	}
+
+	// the policies are written through their own connection, after the transaction
+	return true, updatePermissionsPolicies(oldPermissions, newPermissions)
 }
 
 func GetUserInfo(user *User, scope string, aud string, host string) (*Userinfo, error) {
@@ -1538,13 +1312,6 @@ func GetUserInfo(user *User, scope string, aud string, host string) (*Userinfo, 
 
 	if strings.Contains(scope, "address") && allowed("Location") {
 		resp.Address = getOIDCAddress(user)
-	}
-
-	if strings.Contains(scope, "phone") && allowed("Phone") {
-		resp.Phone = user.Phone
-		if phoneNumber, ok := util.GetE164Number(user.Phone, user.CountryCode); ok {
-			resp.PhoneNumber = phoneNumber
-		}
 	}
 
 	if strings.Contains(scope, "profile") {
@@ -1672,7 +1439,7 @@ func userChangeTrigger(owner string, oldName string, newName string) error {
 	}
 
 	var roles []*Role
-	err = ormer.Engine.Find(&roles)
+	err = session.Find(&roles)
 	if err != nil {
 		return err
 	}
@@ -1700,12 +1467,16 @@ func userChangeTrigger(owner string, oldName string, newName string) error {
 	}
 
 	var permissions []*Permission
-	err = ormer.Engine.Find(&permissions)
+	err = session.Find(&permissions)
 	if err != nil {
 		return err
 	}
+	oldPermissions := []*Permission{}
+	newPermissions := []*Permission{}
 	for _, permission := range permissions {
 		changed := false
+		oldPermission := *permission
+		permission.Users = slices.Clone(permission.Users)
 		for j, u := range permission.Users {
 			if u == "*" {
 				continue
@@ -1725,6 +1496,25 @@ func userChangeTrigger(owner string, oldName string, newName string) error {
 			continue
 		}
 		_, err = session.Where("name=?", permission.Name).And("owner=?", permission.Owner).Update(permission)
+		if err != nil {
+			return err
+		}
+		oldPermissions = append(oldPermissions, &oldPermission)
+		newPermissions = append(newPermissions, permission)
+	}
+
+	applications := []*Application{}
+	err = session.Find(&applications)
+	if err != nil {
+		return err
+	}
+	oldId := util.GetId(owner, oldName)
+	for _, application := range applications {
+		if !util.InSlice(application.ExternalUsers, oldId) {
+			continue
+		}
+		application.ExternalUsers = util.ReplaceVal(application.ExternalUsers, oldId, util.GetId(owner, newName))
+		_, err = session.ID(core.PK{application.Owner, application.Name}).Cols("external_users").Update(application)
 		if err != nil {
 			return err
 		}
@@ -1750,19 +1540,29 @@ func userChangeTrigger(owner string, oldName string, newName string) error {
 		return err
 	}
 
-	err = userEnforcer.RenameUser(util.GetId(owner, oldName), util.GetId(owner, newName))
+	err = session.Commit()
 	if err != nil {
 		return err
 	}
 
-	return session.Commit()
+	// the group bindings and policies are written through their own connections, which SQLite blocks until the commit
+	err = userEnforcer.RenameUser(oldId, util.GetId(owner, newName))
+	if err != nil {
+		return err
+	}
+	return updatePermissionsPolicies(oldPermissions, newPermissions)
 }
 
 func (user *User) IsMfaEnabled() bool {
 	if user == nil {
 		return false
 	}
-	return user.PreferredMfaType != ""
+	return user.PreferredMfaType != "" || user.HasMfaFactor()
+}
+
+// HasMfaFactor reports whether the user has a second factor of a type that is still supported
+func (user *User) HasMfaFactor() bool {
+	return user.TotpSecret != "" || user.MfaEmailEnabled
 }
 
 func (user *User) GetPreferredMfaProps(masked bool) *MfaProps {
@@ -1791,66 +1591,6 @@ func (user *User) HasFaceIdImage() bool {
 
 const maxFaceIdImageSize = 10 << 20
 
-// getFaceIdImage fetches a face image the user set the URL of, so it must not reach the intranet,
-// except for the files uploaded to the "Local File System" storage, which are read from disk
-func getFaceIdImage(imageUrl string) ([]byte, error) {
-	if data, ok := readLocalUploadedFile(imageUrl); ok {
-		return data, nil
-	}
-
-	resp, err := util.NewInternetOnlyHttpClient(30 * time.Second).Get(imageUrl)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	return io.ReadAll(io.LimitReader(resp.Body, maxFaceIdImageSize))
-}
-
-func readLocalUploadedFile(fileUrl string) ([]byte, bool) {
-	urlObj, err := url.Parse(fileUrl)
-	if err != nil {
-		return nil, false
-	}
-
-	filePath := strings.TrimPrefix(urlObj.Path, "/files/")
-	if filePath == urlObj.Path || !filepath.IsLocal(filePath) {
-		return nil, false
-	}
-
-	data, err := os.ReadFile(filepath.Join("files", filePath))
-	return data, err == nil
-}
-
-func (user *User) CheckUserFace(faceIdImage []string, provider *Provider) (bool, error) {
-	faceIdChecker := faceId.GetFaceIdProvider(provider.Type, provider.ClientId, provider.ClientSecret, provider.Endpoint)
-	errList := []error{}
-	for _, userFaceId := range user.FaceIds {
-		if userFaceId.ImageUrl != "" {
-			imgByte, err := getFaceIdImage(userFaceId.ImageUrl)
-			if err != nil {
-				continue
-			}
-
-			base64Img := base64.StdEncoding.EncodeToString(imgByte)
-			for _, imgBase64 := range faceIdImage {
-				isSuccess, err := faceIdChecker.Check(imgBase64, base64Img)
-				if err != nil {
-					errList = append(errList, err)
-					continue
-				}
-				if isSuccess {
-					return true, nil
-				}
-			}
-		}
-	}
-	if len(errList) > 0 {
-		return false, errList[0]
-	}
-	return false, nil
-}
-
 func (user *User) GetUserFullGroupPath() ([]string, error) {
 	if len(user.Groups) == 0 {
 		return []string{}, nil
@@ -1878,7 +1618,9 @@ func (user *User) GetUserFullGroupPath() ([]string, error) {
 
 		groupPath := groupName
 		curGroup := group
-		for !curGroup.IsTopGroup {
+		visited := map[string]bool{groupName: true}
+		for !curGroup.IsTopGroup && !visited[curGroup.ParentId] {
+			visited[curGroup.ParentId] = true
 			parentGroup, ok := groupMap[curGroup.ParentId]
 			if !ok {
 				return []string{}, fmt.Errorf(i18n.Translate("en", "auth:The group: %s does not exist"), curGroup.ParentId)
@@ -1925,87 +1667,63 @@ func GenerateIdForNewUser(application *Application) (string, error) {
 		return util.GenerateId(), nil
 	}
 
-	lastUser, err := getLastUser(application.Organization)
-	if err != nil {
-		return "", err
-	}
-
-	lastUserId := -1
-	if lastUser != nil {
-		lastUserId, err = util.ParseIntWithError(lastUser.Id)
+	for {
+		number, err := takeUserIdNumber(application.Organization)
 		if err != nil {
-			return util.GenerateId(), nil
+			return "", err
+		}
+
+		// an admin may have given out this ID by hand
+		id := strconv.FormatInt(number, 10)
+		user, err := getUserById(application.Organization, id)
+		if err != nil {
+			return "", err
+		}
+		if user == nil {
+			return id, nil
 		}
 	}
-
-	res := strconv.Itoa(lastUserId + 1)
-	return res, nil
 }
 
-func UpdateUserBalance(owner string, name string, balance float64, currency string, lang string) error {
-	user, err := getUser(owner, name)
+// takeUserIdNumber returns the next number of the organization's user ID counter, which only grows
+func takeUserIdNumber(organizationName string) (int64, error) {
+	organization, err := getOrganization("admin", organizationName)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if user == nil {
-		return fmt.Errorf(i18n.Translate(lang, "general:The user: %s is not found"), fmt.Sprintf("%s/%s", owner, name))
+	if organization == nil {
+		return 0, fmt.Errorf(i18n.Translate("en", "auth:The organization: %s does not exist"), organizationName)
 	}
 
-	// Convert the balance amount from transaction currency to user's balance currency
-	balanceCurrency := user.BalanceCurrency
-	var org *Organization
-	if balanceCurrency == "" {
-		// Get organization's balance currency as fallback
-		org, err = getOrganization("admin", owner)
-		if err == nil && org != nil && org.BalanceCurrency != "" {
-			balanceCurrency = org.BalanceCurrency
-		} else {
-			balanceCurrency = "USD"
+	// an organization without a counter yet starts after its highest numeric ID
+	start := int64(0)
+	if organization.UserIdCounter == 0 {
+		users := []*User{}
+		if err = ormer.Engine.Cols("id").Where("owner = ?", organizationName).Find(&users); err != nil {
+			return 0, err
 		}
-	}
-	convertedBalance := ConvertCurrency(balance, currency, balanceCurrency)
-
-	// Calculate new balance
-	newBalance := AddPrices(user.Balance, convertedBalance)
-
-	// Check balance credit limit
-	// User.BalanceCredit takes precedence over Organization.BalanceCredit
-	var balanceCredit float64
-	if user.BalanceCredit != 0 {
-		balanceCredit = user.BalanceCredit
-	} else {
-		// Get organization's balance credit as fallback
-		if org == nil {
-			org, err = getOrganization("admin", owner)
-			if err != nil {
-				return err
+		for _, user := range users {
+			if number, err := strconv.ParseInt(user.Id, 10, 64); err == nil && number >= start {
+				start = number + 1
 			}
 		}
-		if org != nil {
-			balanceCredit = org.BalanceCredit
-		}
 	}
 
-	affected, err := incrBalance(ormer.Engine.ID(core.PK{owner, name}), "balance", convertedBalance, balanceCredit, &User{UpdatedTime: util.GetCurrentTime()})
-	if err != nil {
-		return err
-	}
-	if !affected {
-		return fmt.Errorf(i18n.Translate(lang, "general:Insufficient balance: new balance %v would be below credit limit %v"), newBalance, balanceCredit)
-	}
-	return nil
-}
-
-// incrBalance adds amount to the column in one statement, a spending is only applied while the
-// column stays at or above the credit, so concurrent payments cannot both spend the same balance
-func incrBalance(session *xorm.Session, column string, amount float64, credit float64, bean interface{}) (bool, error) {
-	if amount == 0 {
-		return true, nil
-	}
-	if amount < 0 {
-		session = session.Where(fmt.Sprintf("%s + ? >= ?", column), amount, credit)
+	session := ormer.Engine.NewSession()
+	defer session.Close()
+	if err = session.Begin(); err != nil {
+		return 0, err
 	}
 
-	affected, err := session.Incr(column, amount).Update(bean)
-	return affected != 0, err
+	// the update locks the row until the commit, so that no other sign-up reads the same number
+	query := fmt.Sprintf("UPDATE %s SET user_id_counter = CASE WHEN COALESCE(user_id_counter, 0) = 0 THEN ? ELSE user_id_counter END + 1 WHERE owner = ? AND name = ?", ormer.Engine.TableName(new(Organization), true))
+	if _, err = session.Exec(query, start, organization.Owner, organization.Name); err != nil {
+		return 0, err
+	}
+	updated := Organization{}
+	if _, err = session.Cols("user_id_counter").Where("owner = ? AND name = ?", organization.Owner, organization.Name).Get(&updated); err != nil {
+		return 0, err
+	}
+
+	return updated.UserIdCounter - 1, session.Commit()
 }

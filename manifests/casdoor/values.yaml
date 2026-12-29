@@ -2,41 +2,33 @@
 # This is a YAML-formatted file.
 # Declare variables to be passed into your templates.
 
-replicaCount: 1
-
 image:
-  repository: casbin
+  repository: ghcr.io/leanfoundry
   name: casdoor
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
   tag: ""
 
-# ref: https://casdoor.org/docs/basic/server-installation#via-ini-file
+# the keys: conf/app.conf in the repository
 config: |
   appname = casdoor
   httpport = {{ .Values.service.port }}
-  runmode = dev
-  SessionOn = true
+  runmode = prod
   copyrequestbody = true
   driverName = {{ .Values.database.driver }}
   dataSourceName = {{ include "casdoor.dataSourceName" . }}
-  dbName = {{ include "casdoor.dbName" . }}
-  redisEndpoint =
-  defaultStorageProvider =
-  isCloudIntranet = false
-  authState = "casdoor"
-  socks5Proxy = ""
+  dbName = {{ .Values.database.databaseName }}
+  socks5Proxy =
   verificationCodeTimeout = 10
   initScore = 0
   logPostOnly = true
   origin =
   enableGzip = true
-  ldapServerPort = 10389
+  enableErrorMask = true
+  logConfig = {"adapter":"console"}
 
-# Use secret to mount app.conf file for who don't want user,pass on git  
-# encode base64 on Value.config or create your own secret with anything you prefer
-# if you use your own secret, leave Value.config: ""
-# configFromSecret: casdoor
+# -- Name of an existing Secret whose key app.conf replaces `config`. The chart then creates no config of its own.
+configFromSecret: ""
 
 # -- Password of the built-in `admin` user when Casdoor creates the database. It applies only
 # to a new database; an existing installation keeps its password. Leave it empty to set the
@@ -88,23 +80,27 @@ initData:
   #        - https://portal.acme.example.com/callback
 
 database:
-  # Supports mysql, postgres, cockroachdb, sqlite
+  # postgres or sqlite
   driver: sqlite
 
+  # The connection below is for postgres
   user: ""
   password: ""
   host: ""
-  # If port is empty, default port will be used.
-  # mysql: 3306, postgres: 5432, cockroachdb: 26257
-  port: ""
+  port: 5432
   databaseName: casdoor
 
   sslMode: disable
 
-ldap:
-  enabled: false
-  service:
-    port: 389
+# -- Volume of the SQLite database, not used with postgres
+persistence:
+  # -- When false, the database is lost with the pod
+  enabled: true
+  # -- Use an existing PersistentVolumeClaim instead of creating one
+  existingClaim: ""
+  # -- Empty means the default StorageClass of the cluster
+  storageClass: ""
+  size: 1Gi
 
 imagePullSecrets: []
 nameOverride: casdoor
@@ -121,16 +117,19 @@ serviceAccount:
 
 podAnnotations: {}
 
-podSecurityContext: {}
-  # fsGroup: 2000
+# the image runs as uid 1000
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  runAsNonRoot: true
+  fsGroup: 1000
 
-securityContext: {}
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
 
 probe:
   # -- HTTP path the probes request, /api/health needs no sign-in and does not query the database
@@ -281,13 +280,6 @@ resources: {}
   # requests:
   #   cpu: 100m
   #   memory: 128Mi
-
-autoscaling:
-  enabled: false
-  minReplicas: 1
-  maxReplicas: 100
-  targetCPUUtilizationPercentage: 80
-  # targetMemoryUtilizationPercentage: 80
 
 nodeSelector: {}
 

@@ -86,9 +86,9 @@ func TestTotpMfaInitiate_WithEmptyIssuer(t *testing.T) {
 		return
 	}
 
-	// Verify the URL contains the default issuer "Casdoor"
-	if !strings.Contains(mfaProps.URL, "Casdoor") {
-		t.Errorf("URL should contain default issuer 'Casdoor', got: %s", mfaProps.URL)
+	// Verify the URL contains the default issuer "SSO"
+	if !strings.Contains(mfaProps.URL, "SSO") {
+		t.Errorf("URL should contain default issuer 'SSO', got: %s", mfaProps.URL)
 	}
 }
 

@@ -166,7 +166,6 @@ type CustomUserInfo struct {
 	DisplayName string `mapstructure:"displayName"`
 	Email       string `mapstructure:"email"`
 	AvatarUrl   string `mapstructure:"avatarUrl"`
-	Phone       string `mapstructure:"phone"`
 }
 
 // oidcProtocolClaims only matter to the OIDC protocol itself, they are not kept in the user's extra info
@@ -192,8 +191,6 @@ var oidcClaimFallbacks = map[string][]string{
 	"displayName":   {"name", "preferred_username"},
 	"email":         {"email"},
 	"emailVerified": {"email_verified"},
-	"phone":         {"phone_number"},
-	"phoneVerified": {"phone_number_verified"},
 	"avatarUrl":     {"picture"},
 }
 
@@ -322,7 +319,7 @@ func (idp *CustomIdProvider) getClaimsFromUserInfoUrl(token *oauth2.Token) (map[
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, err
 	}
@@ -367,8 +364,6 @@ func (idp *CustomIdProvider) mapUserInfo(claims map[string]interface{}) (*UserIn
 		DisplayName:   getField("displayName"),
 		Email:         getField("email"),
 		EmailVerified: getField("emailVerified") == "true",
-		Phone:         getField("phone"),
-		PhoneVerified: getField("phoneVerified") == "true",
 		AvatarUrl:     getField("avatarUrl"),
 	}
 	if userInfo.Id == "" {

@@ -45,15 +45,6 @@ func InSlice(slice []string, elem string) bool {
 	return slices.Contains(slice, elem)
 }
 
-func ReturnAnyNotEmpty(strs ...string) string {
-	for _, str := range strs {
-		if str != "" {
-			return str
-		}
-	}
-	return ""
-}
-
 func HaveIntersection(arr1 []string, arr2 []string) bool {
 	elements := make(map[string]bool)
 

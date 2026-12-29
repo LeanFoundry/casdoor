@@ -4,6 +4,7 @@ import {Lock} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import * as UserBackend from "@/backend/UserBackend";
+import * as Setting from "@/lib/setting";
 
 /** Step 1 of the MFA wizard: confirm the current password. */
 export function CheckPasswordForm({
@@ -29,6 +30,9 @@ export function CheckPasswordForm({
           onFail(res);
         }
       })
+      .catch((error: any) =>
+        Setting.showMessage("error", `${i18next.t("general:Failed to connect to server")}: ${error}`),
+      )
       .finally(() => {
         setPassword("");
         setLoading(false);

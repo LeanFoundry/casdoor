@@ -16,6 +16,7 @@ package object
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
 	"net/url"
@@ -27,7 +28,6 @@ import (
 
 	"github.com/casdoor/casdoor/i18n"
 	"github.com/casdoor/casdoor/util"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/xorm-io/core"
 )
 
@@ -51,8 +51,6 @@ const (
 )
 
 // DeviceAuthMap stores the transient state of the OAuth 2.0 Device Authorization Grant (RFC 8628).
-// It defaults to an in-memory store; call InitDeviceAuthStore() at startup to switch to Redis
-// when redisEndpoint is configured, enabling correct behaviour across multiple replicas.
 var DeviceAuthMap deviceAuthStore = &memoryDeviceAuthStore{}
 
 type Code struct {
@@ -155,25 +153,19 @@ type TokenError struct {
 	ErrorDescription string `json:"error_description,omitempty"`
 }
 
-// DPoPConfirmation holds the DPoP key confirmation claim (RFC 9449).
-type DPoPConfirmation struct {
-	JKT string `json:"jkt"`
-}
-
 type IntrospectionResponse struct {
-	Active    bool              `json:"active"`
-	Scope     string            `json:"scope,omitempty"`
-	ClientId  string            `json:"client_id,omitempty"`
-	Username  string            `json:"username,omitempty"`
-	TokenType string            `json:"token_type,omitempty"`
-	Exp       int64             `json:"exp,omitempty"`
-	Iat       int64             `json:"iat,omitempty"`
-	Nbf       int64             `json:"nbf,omitempty"`
-	Sub       string            `json:"sub,omitempty"`
-	Aud       []string          `json:"aud,omitempty"`
-	Iss       string            `json:"iss,omitempty"`
-	Jti       string            `json:"jti,omitempty"`
-	Cnf       *DPoPConfirmation `json:"cnf,omitempty"` // RFC 9449 DPoP key binding
+	Active    bool     `json:"active"`
+	Scope     string   `json:"scope,omitempty"`
+	ClientId  string   `json:"client_id,omitempty"`
+	Username  string   `json:"username,omitempty"`
+	TokenType string   `json:"token_type,omitempty"`
+	Exp       int64    `json:"exp,omitempty"`
+	Iat       int64    `json:"iat,omitempty"`
+	Nbf       int64    `json:"nbf,omitempty"`
+	Sub       string   `json:"sub,omitempty"`
+	Aud       []string `json:"aud,omitempty"`
+	Iss       string   `json:"iss,omitempty"`
+	Jti       string   `json:"jti,omitempty"`
 }
 
 type DeviceAuthCache struct {
@@ -187,6 +179,7 @@ type DeviceAuthCache struct {
 	Status        string
 	CancelToken   string
 	ExpiresIn     int
+	Client        string // the network the request came from, on the device code entry only
 }
 
 func (cache DeviceAuthCache) GetExpiresIn() int {
@@ -200,8 +193,36 @@ func (cache DeviceAuthCache) IsExpired() bool {
 	return cache.RequestAt.Add(time.Duration(cache.GetExpiresIn()) * time.Second).Before(time.Now())
 }
 
+// maxDeviceAuthEntries allows 10000 open requests, each has a device code and a user code entry
+const maxDeviceAuthEntries = 20000
+
+const maxDeviceAuthPerClient = 100
+
+// HasTooManyDeviceAuths tells whether one client holds its share of the open requests
+func HasTooManyDeviceAuths(client string) bool {
+	count := 0
+	DeviceAuthMap.Range(func(key, value any) bool {
+		cache := value.(DeviceAuthCache)
+		if cache.Client == client && !cache.IsExpired() {
+			count++
+		}
+		return count < maxDeviceAuthPerClient
+	})
+	return count >= maxDeviceAuthPerClient
+}
+
+func IsDeviceAuthMapFull() bool {
+	count := 0
+	DeviceAuthMap.Range(func(key, value any) bool {
+		if !value.(DeviceAuthCache).IsExpired() {
+			count++
+		}
+		return count < maxDeviceAuthEntries
+	})
+	return count >= maxDeviceAuthEntries
+}
+
 func InitCleanupDeviceAuthMap() {
-	InitDeviceAuthStore()
 	util.SafeGoroutine(func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
@@ -379,7 +400,7 @@ func RevokeToken(application *Application, clientSecret string, tokenValue strin
 	}
 
 	isClientAuthenticated := util.InSlice(clientAuthenticatedGrantTypes, token.GrantType) || token.GrantType == "client_credentials"
-	if clientSecret == "" && isClientAuthenticated && token.CodeChallenge == "" {
+	if clientSecret == "" && isClientAuthenticated {
 		return &TokenError{
 			Error:            InvalidClient,
 			ErrorDescription: "client_secret is required",
@@ -394,13 +415,13 @@ func RevokeToken(application *Application, clientSecret string, tokenValue strin
 	return nil, err
 }
 
-func CheckOAuthLogin(clientId string, organization string, responseType string, redirectUri string, scope string, state string, nonce string, lang string) (string, *Application, error) {
+func CheckOAuthLogin(clientId string, responseType string, redirectUri string, scope string, state string, nonce string, lang string) (string, *Application, error) {
 	rt, ok := ParseResponseType(responseType)
 	if !ok {
 		return fmt.Sprintf(i18n.Translate(lang, "token:Grant_type: %s is not supported in this application"), responseType), nil, nil
 	}
 
-	application, err := GetApplicationByClientIdMetadata(clientId, organization, lang)
+	application, err := GetApplicationByClientId(clientId)
 	if err != nil {
 		return "", nil, err
 	}
@@ -409,7 +430,7 @@ func CheckOAuthLogin(clientId string, organization string, responseType string, 
 		return i18n.Translate(lang, "token:Invalid client_id"), nil, nil
 	}
 
-	if !application.IsOAuthRedirectUriValid(redirectUri) {
+	if !application.IsRedirectUriValid(redirectUri) {
 		return fmt.Sprintf(i18n.Translate(lang, "token:Redirect URI: %s doesn't exist in the allowed Redirect URI list"), redirectUri), application, nil
 	}
 
@@ -464,7 +485,7 @@ func GetOAuthCode(userId string, clientId string, provider string, signinMethod 
 		}, nil
 	}
 
-	msg, application, err := CheckOAuthLogin(clientId, GetCimdOrganization(clientId, user), responseType, redirectUri, scope, state, nonce, lang)
+	msg, application, err := CheckOAuthLogin(clientId, responseType, redirectUri, scope, state, nonce, lang)
 	if err != nil {
 		return nil, err
 	}
@@ -547,6 +568,7 @@ func GetOAuthCode(userId string, clientId string, provider string, signinMethod 
 		CodeExpireIn:  time.Now().Add(time.Minute * 5).Unix(),
 		Resource:      resource,
 		SessionId:     sessionId,
+		RedirectUri:   redirectUri,
 	}
 	_, err = AddToken(token)
 	if err != nil {
@@ -560,7 +582,7 @@ func GetOAuthCode(userId string, clientId string, provider string, signinMethod 
 	}, nil
 }
 
-func RefreshToken(application *Application, grantType string, refreshToken string, scope string, clientId string, clientSecret string, resource string, host string, dpopProof string, dpopPath string) (interface{}, error) {
+func RefreshToken(application *Application, grantType string, refreshToken string, scope string, clientId string, clientSecret string, resource string, host string) (interface{}, error) {
 	if grantType != "refresh_token" {
 		return &TokenError{
 			Error:            UnsupportedGrantType,
@@ -581,6 +603,13 @@ func RefreshToken(application *Application, grantType string, refreshToken strin
 				ErrorDescription: "client_id is invalid",
 			}, nil
 		}
+	}
+
+	if !IsGrantTypeValid("refresh_token", application.GrantTypes) {
+		return &TokenError{
+			Error:            UnsupportedGrantType,
+			ErrorDescription: "grant_type: refresh_token is not supported in this application",
+		}, nil
 	}
 
 	// check whether the refresh token is valid, and has not expired.
@@ -625,9 +654,12 @@ func RefreshToken(application *Application, grantType string, refreshToken strin
 	}
 	resource = token.Resource
 
-	dpopJkt, tokenError := getRefreshDPoPJkt(token, dpopProof, host, dpopPath)
-	if tokenError != nil {
-		return tokenError, nil
+	// a token bound to a DPoP key before DPoP was removed can't prove possession any more
+	if token.TokenType == "DPoP" {
+		return &TokenError{
+			Error:            InvalidGrant,
+			ErrorDescription: "DPoP-bound refresh tokens are not supported",
+		}, nil
 	}
 
 	cert, err := getCertByApplication(application)
@@ -641,29 +673,14 @@ func RefreshToken(application *Application, grantType string, refreshToken strin
 		}, nil
 	}
 
-	var oldTokenScope string
-	var oldTokenSubject string
-	if application.TokenFormat == "JWT-Standard" {
-		oldToken, err := ParseStandardJwtToken(refreshToken, cert)
-		if err != nil {
-			return &TokenError{
-				Error:            InvalidGrant,
-				ErrorDescription: fmt.Sprintf("parse refresh token error: %s", err.Error()),
-			}, nil
-		}
-		oldTokenScope = oldToken.Scope
-		oldTokenSubject = oldToken.Subject
-	} else {
-		oldToken, err := ParseJwtToken(refreshToken, cert)
-		if err != nil {
-			return &TokenError{
-				Error:            InvalidGrant,
-				ErrorDescription: fmt.Sprintf("parse refresh token error: %s", err.Error()),
-			}, nil
-		}
-		oldTokenScope = oldToken.Scope
-		oldTokenSubject = oldToken.Subject
+	oldToken, err := ParseProtocolClaims(refreshToken, cert)
+	if err != nil {
+		return &TokenError{
+			Error:            InvalidGrant,
+			ErrorDescription: fmt.Sprintf("parse refresh token error: %s", err.Error()),
+		}, nil
 	}
+	oldTokenScope, oldTokenSubject := oldToken.Scope, oldToken.Subject
 
 	if scope == "" {
 		scope = oldTokenScope
@@ -715,13 +732,6 @@ func RefreshToken(application *Application, grantType string, refreshToken strin
 		return nil, err
 	}
 
-	// the shared application of a URL client_id works for the organization of its user
-	if application.IsShared && IsClientIdMetadataUrl(application.ClientId) && application.Organization != user.Owner {
-		sharedApplication := *application
-		sharedApplication.Organization = user.Owner
-		application = &sharedApplication
-	}
-
 	newAccessToken, newRefreshToken, newIdToken, tokenName, err := generateJwtTokenWithOptions(application, user, "", "", "", scope, resource, host, jwtTokenOptions{RefreshScope: oldTokenScope, SessionId: token.SessionId})
 	if err != nil {
 		return &TokenError{
@@ -752,31 +762,26 @@ func RefreshToken(application *Application, grantType string, refreshToken strin
 		TokenType:    "Bearer",
 		Resource:     resource,
 		GrantType:    token.GrantType,
-		// the refreshed token of a public client can be refreshed again without the client secret
-		CodeChallenge: token.CodeChallenge,
 		// the refreshed token stays bound to the login session that minted the original one
 		SessionId: token.SessionId,
 	}
-	_, err = AddToken(newToken)
-	if err != nil {
-		return nil, err
-	}
-
-	// Apply DPoP binding to the refreshed token if a DPoP proof was provided.
-	if dpopJkt != "" {
-		newToken.TokenType = "DPoP"
-		newToken.DPoPJkt = dpopJkt
-		if err = updateTokenDPoP(newToken); err != nil {
-			return nil, err
-		}
-	}
-
 	// the access token of the earlier refresh may still be in use by another sharer of the
 	// refresh token, it expires on its own
-	if !application.DisableRefreshRotation {
-		_, err = DeleteToken(token)
+	if application.DisableRefreshRotation {
+		_, err = AddToken(newToken)
 		if err != nil {
 			return nil, err
+		}
+	} else {
+		rotated, err := rotateToken(token, newToken)
+		if err != nil {
+			return nil, err
+		}
+		if !rotated {
+			return &TokenError{
+				Error:            InvalidGrant,
+				ErrorDescription: "refresh token is invalid or revoked",
+			}, nil
 		}
 	}
 
@@ -791,17 +796,22 @@ func RefreshToken(application *Application, grantType string, refreshToken strin
 	return tokenWrapper, nil
 }
 
+// IsClientSecretValid tells whether the secret authenticates the client, an application without a secret has none to match
+func (application *Application) IsClientSecretValid(clientSecret string) bool {
+	return application.ClientSecret != "" && subtle.ConstantTimeCompare([]byte(application.ClientSecret), []byte(clientSecret)) == 1
+}
+
 // clientAuthenticatedGrantTypes mark the tokens of a client that authenticated with its secret,
 // their refresh tokens are of no use without the secret either
-var clientAuthenticatedGrantTypes = []string{"authorization_code", "urn:ietf:params:oauth:grant-type:token-exchange"}
+var clientAuthenticatedGrantTypes = []string{"authorization_code"}
 
 func checkRefreshClientSecret(application *Application, token *Token, clientSecret string) *TokenError {
-	// a token of PKCE was got without the client secret, by a public client that has none (like RevokeToken)
-	if clientSecret == "" && (!util.InSlice(clientAuthenticatedGrantTypes, token.GrantType) || token.CodeChallenge != "") {
+	// a public client got its token without a client secret, PKCE or not (like RevokeToken)
+	if clientSecret == "" && !util.InSlice(clientAuthenticatedGrantTypes, token.GrantType) {
 		return nil
 	}
 
-	if application.ClientSecret != clientSecret {
+	if !application.IsClientSecretValid(clientSecret) {
 		return &TokenError{
 			Error:            InvalidClient,
 			ErrorDescription: "client_secret is invalid",
@@ -810,10 +820,15 @@ func checkRefreshClientSecret(application *Application, token *Token, clientSecr
 	return nil
 }
 
-func ValidateJwtAssertion(clientAssertion string, application *Application, host string) (bool, *Claims, error) {
+func ValidateJwtAssertion(clientAssertion string, application *Application, clientId string, host string) (bool, *Claims, error) {
 	_, originBackend := getOriginFromHost(host)
 
-	clientCert, err := getCert(application.Owner, application.ClientCert)
+	// the organization of a shared application comes from the client ID of the request, so its certs don't count
+	certOwner := application.Organization
+	if application.IsShared {
+		certOwner = "admin"
+	}
+	clientCert, err := GetCertEx(util.GetId(certOwner, application.ClientCert))
 	if err != nil {
 		return false, nil, err
 	}
@@ -826,7 +841,9 @@ func ValidateJwtAssertion(clientAssertion string, application *Application, host
 		return false, nil, err
 	}
 
-	if !slices.Contains(application.RedirectUris, claims.Issuer) {
+	// RFC 7523: the client issues its assertion about itself, a redirect URI as issuer is kept for existing clients
+	isIssuedByClient := claims.Issuer == clientId && claims.Subject == clientId
+	if !isIssuedByClient && !slices.Contains(application.RedirectUris, claims.Issuer) {
 		return false, nil, nil
 	}
 
@@ -867,7 +884,7 @@ func ValidateClientAssertion(clientAssertion string, clientId string, host strin
 		return true, application, nil
 	}
 
-	ok, _, err := ValidateJwtAssertion(clientAssertion, application, host)
+	ok, _, err := ValidateJwtAssertion(clientAssertion, application, clientId, host)
 	if err != nil {
 		return false, application, err
 	}
@@ -876,21 +893,6 @@ func ValidateClientAssertion(clientAssertion string, clientId string, host strin
 	}
 
 	return true, application, nil
-}
-
-// mintImplicitToken mints a token for an already-authenticated user.
-// Callers must verify user identity before calling this function.
-func mintImplicitToken(application *Application, username string, scope string, nonce string, host string, clientIp string, lang string) (*Token, *TokenError, error) {
-	user, err := GetUserByFieldsForSharedApp(application, application.Organization, username)
-	if err != nil {
-		return nil, nil, err
-	}
-	if user != nil {
-		if tokenError := checkGrantUserSignin(application, user, clientIp, lang); tokenError != nil {
-			return nil, tokenError, nil
-		}
-	}
-	return mintTokenForUser(application, user, scope, nonce, host, "")
 }
 
 // GetDeviceCodeToken takes the full user ID recorded by the browser approval: looking a bare name
@@ -920,11 +922,8 @@ func mintTokenForUser(application *Application, user *User, scope string, nonce 
 			ErrorDescription: "the user does not exist",
 		}, nil
 	}
-	if user.IsForbidden {
-		return nil, &TokenError{
-			Error:            InvalidGrant,
-			ErrorDescription: "the user is forbidden to sign in, please contact the administrator",
-		}, nil
+	if tokenError := getInactiveUserTokenError(user); tokenError != nil {
+		return nil, tokenError, nil
 	}
 
 	token, err := GetTokenByUserWithAuth(application, user, scope, nonce, "", host, 0, false, resource)
@@ -932,77 +931,6 @@ func mintTokenForUser(application *Application, user *User, scope string, nonce 
 		return nil, nil, err
 	}
 	return token, nil, nil
-}
-
-func getUnverifiedSubjectTokenAzp(subjectToken string) (string, *TokenError) {
-	claims := jwt.MapClaims{}
-	_, _, err := jwt.NewParser().ParseUnverified(subjectToken, claims)
-	if err != nil {
-		return "", &TokenError{Error: InvalidGrant, ErrorDescription: fmt.Sprintf("invalid subject_token: %s", err.Error())}
-	}
-
-	azp, _ := claims["azp"].(string)
-	if azp == "" {
-		return "", &TokenError{Error: InvalidGrant, ErrorDescription: "subject_token is missing the azp claim"}
-	}
-	return azp, nil
-}
-
-// parseAndValidateSubjectToken validates a subject_token for RFC 8693 token exchange.
-// It uses the ISSUING application's certificate (not the requesting client's) and
-// enforces audience binding to prevent cross-client token reuse.
-func parseAndValidateSubjectToken(subjectToken string, requestingClientId string) (owner, name, scope string, tokenErr *TokenError, err error) {
-	azp, tokenErr := getUnverifiedSubjectTokenAzp(subjectToken)
-	if tokenErr != nil {
-		return "", "", "", tokenErr, nil
-	}
-
-	issuingApp, err := GetApplicationByClientId(azp)
-	if err != nil {
-		return "", "", "", nil, err
-	}
-	if issuingApp == nil {
-		return "", "", "", &TokenError{Error: InvalidGrant, ErrorDescription: fmt.Sprintf("subject_token issuing application not found: %s", azp)}, nil
-	}
-
-	cert, err := getCertByApplication(issuingApp)
-	if err != nil {
-		return "", "", "", nil, err
-	}
-	if cert == nil {
-		return "", "", "", &TokenError{Error: EndpointError, ErrorDescription: fmt.Sprintf("cert for issuing application %s cannot be found", azp)}, nil
-	}
-
-	var audience []string
-	if issuingApp.TokenFormat == "JWT-Standard" {
-		standardClaims, err := ParseStandardJwtToken(subjectToken, cert)
-		if err != nil {
-			return "", "", "", &TokenError{Error: InvalidGrant, ErrorDescription: fmt.Sprintf("invalid subject_token: %s", err.Error())}, nil
-		}
-		if standardClaims.UserStandard == nil {
-			return "", "", "", &TokenError{Error: InvalidGrant, ErrorDescription: "subject_token has no user"}, nil
-		}
-		owner, name, scope = standardClaims.Owner, standardClaims.Name, standardClaims.Scope
-		audience = standardClaims.Audience
-	} else {
-		claims, err := ParseJwtToken(subjectToken, cert)
-		if err != nil {
-			return "", "", "", &TokenError{Error: InvalidGrant, ErrorDescription: fmt.Sprintf("invalid subject_token: %s", err.Error())}, nil
-		}
-		if claims.User == nil {
-			return "", "", "", &TokenError{Error: InvalidGrant, ErrorDescription: "subject_token has no user"}, nil
-		}
-		owner, name, scope = claims.Owner, claims.Name, claims.Scope
-		audience = claims.Audience
-	}
-
-	// Audience binding: requesting client must be the issuer itself or appear in token's aud.
-	// Prevents an attacker from exchanging App A's token to obtain an App B token (RFC 8693 §2.1).
-	if issuingApp.ClientId != requestingClientId && !util.InSlice(audience, requestingClientId) {
-		return "", "", "", &TokenError{Error: InvalidGrant, ErrorDescription: fmt.Sprintf("subject_token audience does not include the requesting client '%s'", requestingClientId)}, nil
-	}
-
-	return owner, name, scope, nil, nil
 }
 
 // createGuestUserToken creates a new guest user and returns a token for them.
@@ -1056,7 +984,6 @@ func createGuestUserToken(application *Application, clientSecret string, verifie
 		Avatar:            "",
 		Address:           []string{},
 		Email:             "",
-		Phone:             "",
 		Score:             initScore,
 		IsAdmin:           false,
 		IsForbidden:       false,

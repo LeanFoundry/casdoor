@@ -3,7 +3,6 @@ import i18next from "i18next";
 import {Link} from "react-router-dom";
 import {Badge} from "@/components/ui/badge";
 import {Sheet, SheetContent, SheetHeader, SheetTitle} from "@/components/ui/sheet";
-import {Switch} from "@/components/ui/switch";
 import {CodeEditor} from "@/components/common/CodeEditor";
 import {DescriptionList} from "@/components/common/DescriptionList";
 import {CrudListPage} from "@/components/crud/CrudListPage";
@@ -12,9 +11,6 @@ import type {ColumnDef} from "@/components/crud/types";
 import {useOrganizationFilter} from "@/hooks/use-organization";
 import * as RecordBackend from "@/backend/RecordBackend";
 import * as Setting from "@/lib/setting";
-
-/** the actions for which the backend keeps an `isTriggered` flag worth showing */
-const TRIGGERABLE_ACTIONS = ["signup", "login", "logout", "update-user", "new-user"];
 
 /** an M2M row's subject is an application credential ("app/<name>"), not a user */
 function RecordUserLink({organization, user}: {organization: string; user: string}) {
@@ -159,24 +155,6 @@ export default function RecordListPage() {
         value ? <pre className="max-h-24 max-w-xl overflow-auto rounded-md bg-muted p-2 text-xs">{value}</pre> : null,
     },
     textColumn({dataIndex: "action", title: i18next.t("general:Action"), width: 140, searchable: true}),
-    {
-      dataIndex: "isTriggered",
-      title: i18next.t("record:Is triggered"),
-      width: 110,
-      fixed: "right",
-      sortable: true,
-      align: "center",
-      // only the account lifecycle actions carry the flag; the rest leave the cell empty
-      render: (value, record) =>
-        TRIGGERABLE_ACTIONS.includes(record.action) ? (
-          <span className="inline-flex items-center gap-1.5">
-            <Switch checked={Boolean(value)} disabled aria-readonly className="opacity-100" />
-            <span className="text-xs text-muted-foreground">
-              {value ? i18next.t("general:ON") : i18next.t("general:OFF")}
-            </span>
-          </span>
-        ) : null,
-    },
   ];
 
   return (

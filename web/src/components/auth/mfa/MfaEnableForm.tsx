@@ -12,7 +12,6 @@ export function MfaEnableForm({
   secret,
   recoveryCodes,
   dest,
-  countryCode,
   onSuccess,
   onFail,
 }: {
@@ -21,7 +20,6 @@ export function MfaEnableForm({
   secret?: string;
   recoveryCodes?: string[];
   dest?: string;
-  countryCode?: string;
   onSuccess: (res: any) => void;
   onFail: (res: any) => void;
 }) {
@@ -30,7 +28,7 @@ export function MfaEnableForm({
 
   const enable = () => {
     setLoading(true);
-    MfaBackend.MfaSetupEnable({mfaType, secret, dest, countryCode, ...user, recoveryCodes: recoveryCode})
+    MfaBackend.MfaSetupEnable({mfaType, secret, dest, ...user, recoveryCodes: recoveryCode})
       .then((res: any) => {
         if (res.status === "ok") {
           onSuccess(res);
@@ -38,6 +36,9 @@ export function MfaEnableForm({
           onFail(res);
         }
       })
+      .catch((error: any) =>
+        Setting.showMessage("error", `${i18next.t("general:Failed to connect to server")}: ${error}`),
+      )
       .finally(() => setLoading(false));
   };
 

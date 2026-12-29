@@ -28,71 +28,20 @@ const AccountContext = React.createContext<AccountContextValue>({
   reload: async() => undefined,
 });
 
-function getUrlWithoutQuery() {
-  return window.location.toString().replace(window.location.search, "");
-}
-
-// Casdoor supports signing in through query params (accessToken / username+password),
-// the same way the antd frontend did. The params are consumed once and then stripped
-// from the address bar so that they are not leaked through the history or a bookmark.
-function consumeQueryCredentials(): string {
-  const params = new URLSearchParams(window.location.search);
-
-  let query = "";
-  const accessToken = params.get("access_token");
-  if (accessToken !== null && accessToken !== undefined && accessToken !== "") {
-    query = `?accessToken=${accessToken}`;
-  } else {
-    const username = params.get("username");
-    const password = params.get("password");
-    if (username !== null && password !== null) {
-      query = `?username=${username}&password=${password}`;
-    }
-  }
-
-  const language = params.get("language");
-  if (language !== null && language !== "") {
-    Setting.setLanguage(language);
-    const url = window.location.toString().replace(new RegExp(`[?&]language=${language}`), "");
-    window.history.replaceState({}, document.title, url);
-  }
-
-  if (query !== "") {
-    const returnUrl = params.get("returnUrl");
-    let newUrl: string;
-    if (returnUrl) {
-      const newParams = new URLSearchParams();
-      newParams.set("returnUrl", returnUrl);
-      newUrl = window.location.pathname + "?" + newParams.toString();
-    } else {
-      newUrl = getUrlWithoutQuery();
-    }
-    window.history.replaceState({}, document.title, newUrl);
-  }
-
-  return query;
-}
-
 export function AccountProvider({children}: {children: React.ReactNode}) {
   const [account, setAccountState] = React.useState<Account | null | undefined>(undefined);
   const [accessToken, setAccessToken] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
 
-  const fetchAccount = React.useCallback(async(query = "") => {
+  const fetchAccount = React.useCallback(async() => {
     setLoading(true);
     try {
-      const res = await AuthBackend.getAccount(query);
+      const res = await AuthBackend.getAccount();
       if (res.status === "ok") {
         const next = res.data;
         next.organization = res.data2;
-        // a delegated admin administers some groups and applications without being an admin of the organization
-        next.delegatedAdmin = res.data3?.delegatedAdmin ?? null;
-        next.pendingAccessReviews = res.data3?.pendingAccessReviews ?? 0;
         setAccountState(next);
         setAccessToken(res.data.accessToken ?? null);
-        if (!localStorage.getItem("language") && next.language) {
-          Setting.setLanguage(next.language);
-        }
         // the organization decides whether the product tour runs at all
         TourConfig.setTourLogo(next.organization?.logo ?? "");
         TourConfig.setOrgIsTourVisible(next.organization?.enableTour);
@@ -111,10 +60,8 @@ export function AccountProvider({children}: {children: React.ReactNode}) {
   }, []);
 
   React.useEffect(() => {
-    const query = consumeQueryCredentials();
-    fetchAccount(query);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    fetchAccount();
+  }, [fetchAccount]);
 
   const value = React.useMemo<AccountContextValue>(
     () => ({
@@ -122,7 +69,7 @@ export function AccountProvider({children}: {children: React.ReactNode}) {
       accessToken,
       loading,
       setAccount: (next) => setAccountState(next),
-      reload: () => fetchAccount(""),
+      reload: fetchAccount,
     }),
     [account, accessToken, loading, fetchAccount],
   );

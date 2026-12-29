@@ -31,7 +31,6 @@ type AuthForm struct {
 	Tag            string `json:"tag"`
 	Education      string `json:"education"`
 	Email          string `json:"email"`
-	Phone          string `json:"phone"`
 	Affiliation    string `json:"affiliation"`
 	IdCard         string `json:"idCard"`
 	Language       string `json:"language"`
@@ -51,8 +50,6 @@ type AuthForm struct {
 	CallbackState string `json:"callbackState"`
 
 	EmailCode   string `json:"emailCode"`
-	PhoneCode   string `json:"phoneCode"`
-	CountryCode string `json:"countryCode"`
 
 	AutoSignin bool `json:"autoSignin"`
 
@@ -69,12 +66,7 @@ type AuthForm struct {
 	RecoveryCode      string `json:"recoveryCode"`
 	EnableMfaRemember bool   `json:"enableMfaRemember"`
 
-	Plan    string `json:"plan"`
-	Pricing string `json:"pricing"`
-
-	FaceId      []float64 `json:"faceId"`
-	FaceIdImage []string  `json:"faceIdImage"`
-	UserCode    string    `json:"userCode"`
+	UserCode string `json:"userCode"`
 
 	// a certificate sign-in through a UKey plug-in: the certificate in PEM or base64 DER, the challenge from
 	// /api/get-cert-challenge and the signature of the challenge in base64

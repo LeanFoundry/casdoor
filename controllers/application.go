@@ -32,10 +32,6 @@ import (
 // @Success 200 {array} object.Application The Response object
 // @router /get-applications [get]
 func (c *ApiController) GetApplications() {
-	if scope := c.getDelegatedScope(); scope != nil {
-		c.getDelegatedApplications(scope)
-		return
-	}
 
 	userId := c.GetSessionUsername()
 	owner := c.Ctx.Input.Query("owner")
@@ -128,11 +124,6 @@ func (c *ApiController) GetApplication() {
 
 	clientIp := util.GetClientIpFromRequest(c.Ctx.Request)
 	object.CheckEntryIp(clientIp, nil, application, nil, c.GetAcceptLanguage())
-
-	if scope := c.getDelegatedScope(); scope.Can(object.DelegatedActionApplications) && scope.HasApplication(application) {
-		c.ResponseOk(application)
-		return
-	}
 
 	c.ResponseOk(object.GetMaskedApplication(application, userId))
 }
@@ -259,28 +250,22 @@ func (c *ApiController) UpdateApplication() {
 		return
 	}
 
-	if err = object.CheckApplicationEdition(&application); err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	if err = object.ValidateFormFill(application.FormFill, c.GetAcceptLanguage()); err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	if scope := c.getDelegatedScope(); scope != nil {
-		if err = c.checkDelegatedApplicationUpdate(scope, id, &application); err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-	}
-
 	columns := []string{}
 	if columnsStr != "" {
 		for _, col := range strings.Split(columnsStr, ",") {
 			columns = append(columns, util.CamelToSnakeCase(col))
 		}
+	}
+
+	_, name, err := util.GetOwnerAndNameFromIdWithError(id)
+	if err != nil {
+		c.ResponseError(err.Error())
+		return
+	}
+	// checked here only: init data must load what it loaded before
+	if err = object.CheckDuplicateProviderTypes(&application, name); err != nil {
+		c.ResponseError(err.Error())
+		return
 	}
 
 	c.Data["json"] = wrapActionResponse(object.UpdateApplication(id, &application, c.IsGlobalAdmin(), c.GetAcceptLanguage(), columns))
@@ -322,16 +307,6 @@ func (c *ApiController) AddApplication() {
 		return
 	}
 
-	if err = object.CheckApplicationEdition(&application); err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	if err = object.ValidateFormFill(application.FormFill, c.GetAcceptLanguage()); err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
 	if len(application.GrantTypes) == 0 {
 		application.GrantTypes = []string{"authorization_code"}
 	}
@@ -358,6 +333,11 @@ func (c *ApiController) AddApplication() {
 			c.ResponseError(err.Error())
 			return
 		}
+	}
+
+	if err = object.CheckDuplicateProviderTypes(&application, application.Name); err != nil {
+		c.ResponseError(err.Error())
+		return
 	}
 
 	c.Data["json"] = wrapActionResponse(object.AddApplication(&application, c.GetAcceptLanguage()))

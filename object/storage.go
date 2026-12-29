@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -32,11 +31,7 @@ import (
 var isCloudIntranet bool
 
 const (
-	ProviderTypeGoogleCloudStorage = "Google Cloud Storage"
-	ProviderTypeTencentCloudCOS    = "Tencent Cloud COS"
-	ProviderTypeAzureBlob          = "Azure Blob"
-	ProviderTypeLocalFileSystem    = "Local File System"
-	ProviderTypeMinIO              = "MinIO"
+	ProviderTypeLocalFileSystem = "Local File System"
 )
 
 func init() {
@@ -55,16 +50,6 @@ func escapePath(path string) string {
 	tokens := strings.Split(path, "/")
 	if len(tokens) > 0 {
 		tokens[len(tokens)-1] = url.QueryEscape(tokens[len(tokens)-1])
-	}
-
-	res := strings.Join(tokens, "/")
-	return res
-}
-
-func escapePathForCOS(path string) string {
-	tokens := strings.Split(path, "/")
-	if len(tokens) > 0 {
-		tokens[len(tokens)-1] = strings.ReplaceAll(url.QueryEscape(tokens[len(tokens)-1]), "+", "%20")
 	}
 
 	res := strings.Join(tokens, "/")
@@ -106,9 +91,6 @@ func GetUploadFileUrl(provider *Provider, fullFilePath string, hasTimestamp bool
 		// provider.Domain = "http://localhost:8000" or "https://door.casdoor.com"
 		host = util.UrlJoin(provider.Domain, "/files")
 	}
-	if provider.Type == ProviderTypeAzureBlob || provider.Type == ProviderTypeGoogleCloudStorage {
-		host = util.UrlJoin(host, provider.Bucket)
-	}
 
 	fileUrl := ""
 	if host != "" {
@@ -120,10 +102,6 @@ func GetUploadFileUrl(provider *Provider, fullFilePath string, hasTimestamp bool
 	//	fileUrl = fmt.Sprintf("%s?t=%s", fileUrl, util.GetCurrentUnixTime())
 	// }
 
-	if provider.Type == ProviderTypeTencentCloudCOS {
-		objectKey = escapePathForCOS(objectKey)
-	}
-
 	return fileUrl, objectKey
 }
 
@@ -134,16 +112,6 @@ func getStorageProvider(provider *Provider, lang string) (oss.StorageInterface, 
 	}
 
 	certificate := ""
-	if provider.Category == "Storage" && provider.Type == "Casdoor" {
-		cert, err := GetCertEx(util.GetId(provider.Owner, provider.Cert))
-		if err != nil {
-			return nil, err
-		}
-		if cert == nil {
-			return nil, fmt.Errorf("no cert for %s", provider.Cert)
-		}
-		certificate = cert.Certificate
-	}
 	storageProvider, err := storage.GetStorageProvider(provider.Type, provider.ClientId, provider.ClientSecret, provider.RegionId, provider.Bucket, endpoint, certificate, provider.Content)
 	if err != nil {
 		return nil, err
@@ -170,9 +138,8 @@ func uploadFile(provider *Provider, fullFilePath string, fileBuffer *bytes.Buffe
 	}
 
 	fileUrl, objectKey := GetUploadFileUrl(provider, fullFilePath, true)
-	objectKeyRefined := refineObjectKey(provider, objectKey)
 
-	object, err := storageProvider.Put(objectKeyRefined, fileBuffer)
+	object, err := storageProvider.Put(objectKey, fileBuffer)
 	if err != nil {
 		return "", "", err
 	}
@@ -195,7 +162,8 @@ func UploadFileSafe(provider *Provider, fullFilePath string, fileBuffer *bytes.B
 	var err error
 	times := 0
 	for {
-		fileUrl, objectKey, err = uploadFile(provider, fullFilePath, fileBuffer, lang)
+		// a failed attempt may have read part of its buffer, so each one gets its own over the whole content
+		fileUrl, objectKey, err = uploadFile(provider, fullFilePath, bytes.NewBuffer(fileBuffer.Bytes()), lang)
 		if err != nil {
 			times += 1
 			if times >= 5 {
@@ -219,21 +187,5 @@ func DeleteFile(provider *Provider, objectKey string, lang string) error {
 		return err
 	}
 
-	objectKeyRefined := refineObjectKey(provider, objectKey)
-	return storageProvider.Delete(objectKeyRefined)
-}
-
-func refineObjectKey(provider *Provider, objectKey string) string {
-	if provider.Type == ProviderTypeGoogleCloudStorage {
-		return strings.TrimPrefix(objectKey, "/")
-	}
-
-	if provider.Type == ProviderTypeMinIO && provider.PathPrefix != "" {
-		p := path.Join("/", strings.Trim(provider.PathPrefix, "/"))
-		if strings.HasPrefix(objectKey, p+"/") {
-			return strings.TrimPrefix(objectKey, p+"/")
-		}
-	}
-
-	return objectKey
+	return storageProvider.Delete(objectKey)
 }

@@ -24,9 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casdoor/casdoor/gm"
 	"github.com/casdoor/casdoor/util"
-	"github.com/emmansun/gmsm/sm3"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -64,7 +62,6 @@ type UserShort struct {
 	Avatar        string `xorm:"varchar(500)" json:"avatar"`
 	Email         string `xorm:"varchar(100) index" json:"email"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
-	Phone         string `xorm:"varchar(100) index" json:"phone"`
 }
 
 type UserStandard struct {
@@ -76,7 +73,6 @@ type UserStandard struct {
 	Avatar        string `xorm:"varchar(500)" json:"picture,omitempty"`
 	Email         string `xorm:"varchar(100) index" json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
-	Phone         string `xorm:"varchar(100) index" json:"phone,omitempty"`
 }
 
 type UserWithoutThirdIdp struct {
@@ -99,8 +95,6 @@ type UserWithoutThirdIdp struct {
 	PermanentAvatar   string   `xorm:"varchar(500)" json:"permanentAvatar"`
 	Email             string   `xorm:"varchar(100) index" json:"email"`
 	EmailVerified     bool     `json:"email_verified"`
-	Phone             string   `xorm:"varchar(100) index" json:"phone"`
-	CountryCode       string   `xorm:"varchar(6)" json:"countryCode"`
 	Region            string   `xorm:"varchar(100)" json:"region"`
 	Location          string   `xorm:"varchar(100)" json:"location"`
 	Address           []string `json:"address,omitempty"`
@@ -146,11 +140,9 @@ type UserWithoutThirdIdp struct {
 	LastSigninTime string `xorm:"varchar(100)" json:"lastSigninTime"`
 	LastSigninIp   string `xorm:"varchar(100)" json:"lastSigninIp"`
 
-	// WebauthnCredentials []webauthn.Credential `xorm:"webauthnCredentials blob" json:"webauthnCredentials"`
 	PreferredMfaType string   `xorm:"varchar(100)" json:"preferredMfaType"`
 	RecoveryCodes    []string `xorm:"varchar(1000)" json:"recoveryCodes"`
 	TotpSecret       string   `xorm:"varchar(100)" json:"totpSecret"`
-	MfaPhoneEnabled  bool     `json:"mfaPhoneEnabled"`
 	MfaEmailEnabled  bool     `json:"mfaEmailEnabled"`
 	// MultiFactorAuths    []*MfaProps           `xorm:"-" json:"multiFactorAuths,omitempty"`
 
@@ -213,7 +205,6 @@ func getShortUser(user *User) *UserShort {
 		Avatar:        user.Avatar,
 		Email:         user.Email,
 		EmailVerified: user.EmailVerified,
-		Phone:         user.Phone,
 	}
 	return res
 }
@@ -228,7 +219,6 @@ func getStandardUser(user *User) *UserStandard {
 		Avatar:        user.Avatar,
 		Email:         user.Email,
 		EmailVerified: user.EmailVerified,
-		Phone:         user.Phone,
 	}
 	return res
 }
@@ -263,8 +253,6 @@ func getUserWithoutThirdIdp(user *User) *UserWithoutThirdIdp {
 		PermanentAvatar:   user.PermanentAvatar,
 		Email:             user.Email,
 		EmailVerified:     user.EmailVerified,
-		Phone:             user.Phone,
-		CountryCode:       user.CountryCode,
 		Region:            user.Region,
 		Location:          user.Location,
 		Address:           getNonEmptyAddress(user.Address),
@@ -313,7 +301,6 @@ func getUserWithoutThirdIdp(user *User) *UserWithoutThirdIdp {
 		PreferredMfaType: user.PreferredMfaType,
 		RecoveryCodes:    user.RecoveryCodes,
 		TotpSecret:       user.TotpSecret,
-		MfaPhoneEnabled:  user.MfaPhoneEnabled,
 		MfaEmailEnabled:  user.MfaEmailEnabled,
 
 		Ldap:       user.Ldap,
@@ -416,6 +403,9 @@ func getRefreshClaimsCustom(claims Claims, tokenField []string, tokenAttributes 
 	return res
 }
 
+// protocolClaimNames are the claims a client trusts, the token fields and attributes can't set them
+var protocolClaimNames = []string{"iss", "sub", "aud", "azp", "exp", "nbf", "iat", "jti", "nonce", "scope", "tokenType", "auth_time", "at_hash", "c_hash", "sid"}
+
 func getClaimsCustom(claims Claims, tokenField []string, tokenAttributes []*JwtItem) jwt.MapClaims {
 	res := make(jwt.MapClaims)
 
@@ -485,7 +475,7 @@ func getClaimsCustom(claims Claims, tokenField []string, tokenAttributes []*JwtI
 				continue
 			}
 			finalField := mField.MapIndex(reflect.ValueOf(fieldName))
-			if finalField.IsValid() { // // Provided field within `Properties` exists, add claim.
+			if finalField.IsValid() && !util.InSlice(protocolClaimNames, fieldName) { // // Provided field within `Properties` exists, add claim.
 				res[fieldName] = finalField.Interface()
 			}
 
@@ -505,7 +495,9 @@ func getClaimsCustom(claims Claims, tokenField []string, tokenAttributes []*JwtI
 	}
 
 	for name, value := range getTokenAttributeClaims(claims.User, tokenAttributes) {
-		res[name] = value
+		if !util.InSlice(protocolClaimNames, name) {
+			res[name] = value
+		}
 	}
 
 	return res
@@ -628,8 +620,6 @@ func getOidcHash(value string, method jwt.SigningMethod) string {
 		h = sha512.New384()
 	case "RS512", "ES512", "PS512":
 		h = sha512.New()
-	case gm.Alg:
-		h = sm3.New()
 	default:
 		h = sha256.New()
 	}
@@ -688,8 +678,7 @@ func generateJwtTokenWithOptions(application *Application, user *User, provider 
 		claims.AuthTime = jwt.NewNumericDate(time.Unix(options.AuthTime, 0))
 	}
 
-	// a URL client_id is kept as it is, the client checks it
-	if application.IsShared && !IsClientIdMetadataUrl(application.ClientId) {
+	if application.IsShared {
 		claims.Audience = []string{application.ClientId + "-org-" + user.Owner}
 	}
 
@@ -807,8 +796,6 @@ func getJwtSigningMethod(application *Application) jwt.SigningMethod {
 		return jwt.SigningMethodES384
 	case "ES512":
 		return jwt.SigningMethodES512
-	case gm.Alg:
-		return gm.SigningMethodSm2
 	default:
 		return jwt.SigningMethodRS256
 	}
@@ -823,8 +810,8 @@ func ParseJwtTokenWithoutValidation(token string) (*jwt.Token, error) {
 	return t, nil
 }
 
-func ParseJwtToken(token string, cert *Cert) (*Claims, error) {
-	t, err := jwt.ParseWithClaims(token, &Claims{}, func(token *jwt.Token) (interface{}, error) {
+func getCertKeyfunc(cert *Cert) jwt.Keyfunc {
+	return func(token *jwt.Token) (interface{}, error) {
 		var (
 			certificate interface{}
 			err         error
@@ -842,7 +829,29 @@ func ParseJwtToken(token string, cert *Cert) (*Claims, error) {
 		}
 
 		return certificate, nil
-	})
+	}
+}
+
+// ProtocolClaims are the claims Casdoor reads back from its own tokens. Unlike Claims they hold no
+// user fields, which the token attributes of JWT-Custom may replace with values of any type.
+type ProtocolClaims struct {
+	TokenType string      `json:"tokenType,omitempty"`
+	Scope     string      `json:"scope,omitempty"`
+	Name      interface{} `json:"name,omitempty"`
+	jwt.RegisteredClaims
+}
+
+func ParseProtocolClaims(token string, cert *Cert) (*ProtocolClaims, error) {
+	claims := &ProtocolClaims{}
+	_, err := jwt.ParseWithClaims(token, claims, getCertKeyfunc(cert))
+	if err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
+
+func ParseJwtToken(token string, cert *Cert) (*Claims, error) {
+	t, err := jwt.ParseWithClaims(token, &Claims{}, getCertKeyfunc(cert))
 
 	if t != nil {
 		if claims, ok := t.Claims.(*Claims); ok && t.Valid {
@@ -856,6 +865,15 @@ func ParseJwtToken(token string, cert *Cert) (*Claims, error) {
 	}
 
 	return nil, err
+}
+
+func ParseProtocolClaimsByApplication(token string, application *Application) (*ProtocolClaims, error) {
+	cert, err := getCertByApplication(application)
+	if err != nil {
+		return nil, err
+	}
+
+	return ParseProtocolClaims(token, cert)
 }
 
 func ParseJwtTokenByApplication(token string, application *Application) (*Claims, error) {

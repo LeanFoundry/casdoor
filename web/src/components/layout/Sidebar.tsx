@@ -13,7 +13,6 @@ import {
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
@@ -26,9 +25,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
-import {CloudSidebarCard, showCloudPromo} from "@/components/common/CloudPromo";
 import {getNavGroups, shouldFlattenNav, type NavGroup, type NavItem} from "@/lib/nav";
-import * as Conf from "@/Conf";
 import * as Setting from "@/lib/setting";
 import {useAccount} from "@/hooks/use-account";
 import {useIsDark} from "@/hooks/use-theme";
@@ -179,11 +176,9 @@ export function AppSidebar({onNavigate}: {onNavigate?: () => void}) {
 
   const organization = account?.organization;
   // the organization brands its own console, and may brand light and dark apart
-  // the enterprise edition paints the sidebar dark on the light palette too, see index.css
-  const siderDark = isDark || Conf.Edition === "Enterprise";
-  const siderLogo = Setting.getThemedLogo(organization?.logo, organization?.logoDark, [siderDark ? "dark" : "light"]);
-  // a logo without a dark twin keeps a light ground to stand on
-  const siderLogoOnLight = siderDark && !isDark && !!organization?.logo && siderLogo === organization.logo;
+  const siderLogo = Setting.getThemedLogo(organization?.logo, organization?.logoDark, [isDark ? "dark" : "light"]);
+  // collapsed the organization's favicon fits where its wordmark does not
+  const headerImage = collapsed ? organization?.favicon || siderLogo : siderLogo;
   // recomputed every render on purpose: the labels come from i18next, which
   // changes language without re-rendering this component's inputs
   const groups = getNavGroups(account);
@@ -228,16 +223,16 @@ export function AppSidebar({onNavigate}: {onNavigate?: () => void}) {
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-14 justify-center border-b">
         <Link to="/" onClick={onNavigate} className="flex items-center overflow-hidden px-1">
-          {/* collapsed the organization's favicon fits where its wordmark does not */}
-          <img
-            src={collapsed ? organization?.favicon || siderLogo : siderLogo}
-            alt={organization?.displayName || "Casdoor"}
-            className={cn(
-              "object-contain",
-              collapsed ? "h-6 w-6 rounded" : "h-8 max-w-[160px]",
-              siderLogoOnLight && "rounded bg-white p-1",
-            )}
-          />
+          {/* without an image the organization is named in plain text */}
+          {headerImage ? (
+            <img
+              src={headerImage}
+              alt={organization?.displayName ?? ""}
+              className={cn("object-contain", collapsed ? "h-6 w-6 rounded" : "h-8 max-w-[160px]")}
+            />
+          ) : collapsed ? null : (
+            <span className="truncate font-semibold">{organization?.displayName}</span>
+          )}
         </Link>
       </SidebarHeader>
 
@@ -280,12 +275,6 @@ export function AppSidebar({onNavigate}: {onNavigate?: () => void}) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-
-      {showCloudPromo(account) ? (
-        <SidebarFooter>
-          <CloudSidebarCard collapsed={collapsed} />
-        </SidebarFooter>
-      ) : null}
 
       {/* the thin strip along the border: click or drag it to collapse the rail */}
       <SidebarRail />

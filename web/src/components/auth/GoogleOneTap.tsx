@@ -38,7 +38,8 @@ export function GoogleOneTap({application}: {application: any}) {
   const clientId = providerItem?.provider?.clientId;
 
   React.useEffect(() => {
-    if (!clientId || Setting.inIframe()) {
+    // a credential issued on this origin cannot be handed to a forced redirect origin
+    if (!clientId || Setting.inIframe() || Provider.getForcedOriginPage(application)) {
       return;
     }
     let cancelled = false;

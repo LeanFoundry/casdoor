@@ -10,34 +10,31 @@ import * as Setting from "@/lib/setting";
 
 interface ResetModalProps {
   application: any;
-  destType: "email" | "phone";
   buttonText: string;
-  countryCode?: string;
   disabled?: boolean;
 }
 
 /**
- * "Reset Email..." / "Reset Phone..." of the user page. Ported from
+ * "Reset Email..." of the user page. Ported from
  * web/src/common/modal/ResetModal.js: the code is sent with method "reset" and
- * the new destination is confirmed through /api/reset-email-or-phone.
+ * the new address is confirmed through /api/reset-email-or-phone.
  */
-export function ResetModal({application, destType, buttonText, countryCode = "", disabled}: ResetModalProps) {
+export function ResetModal({application, buttonText, disabled}: ResetModalProps) {
   const [open, setOpen] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [dest, setDest] = React.useState("");
   const [code, setCode] = React.useState("");
-  // the new email or phone belongs to another account, which is merged into this one once it is verified
+  // the new email belongs to another account, which is merged into this one once it is verified
   const [mergeable, setMergeable] = React.useState(false);
 
   React.useEffect(() => {
     setMergeable(false);
-    const valid = destType === "phone" ? Setting.isValidPhone(dest, countryCode) : Setting.isValidEmail(dest);
-    if (!open || !valid) {
+    if (!open || !Setting.isValidEmail(dest)) {
       return;
     }
     let active = true;
     const timer = setTimeout(() => {
-      UserBackend.checkUserMerge(destType, dest, countryCode, "current").then((res: any) => {
+      UserBackend.checkUserMerge(dest, "current").then((res: any) => {
         if (active && res.status === "ok" && res.data === "merge") {
           setMergeable(true);
         }
@@ -47,7 +44,7 @@ export function ResetModal({application, destType, buttonText, countryCode = "",
       active = false;
       clearTimeout(timer);
     };
-  }, [open, dest, destType, countryCode]);
+  }, [open, dest]);
 
   const close = () => {
     setOpen(false);
@@ -57,9 +54,7 @@ export function ResetModal({application, destType, buttonText, countryCode = "",
 
   const handleOk = () => {
     if (dest === "") {
-      Setting.showMessage("error", destType === "phone"
-        ? i18next.t("user:Phone cannot be empty")
-        : i18next.t("user:Email cannot be empty"));
+      Setting.showMessage("error", i18next.t("user:Email cannot be empty"));
       return;
     }
     if (code === "") {
@@ -69,11 +64,11 @@ export function ResetModal({application, destType, buttonText, countryCode = "",
 
     setSubmitting(true);
     const request = mergeable
-      ? UserBackend.mergeUser({type: destType, dest, countryCode, code, keep: "current"})
-      : UserBackend.resetEmailOrPhone(dest, destType, code);
+      ? UserBackend.mergeUser({type: "email", dest, code, keep: "current"})
+      : UserBackend.resetEmail(dest, code);
     request.then((res: any) => {
       if (res.status === "ok") {
-        Setting.showMessage("success", mergeable ? i18next.t("user:Accounts merged successfully") : i18next.t("user:Email/phone reset successfully"));
+        Setting.showMessage("success", mergeable ? i18next.t("user:Accounts merged successfully") : i18next.t("user:Email reset successfully"));
         window.location.reload();
       } else {
         Setting.showMessage("error", i18next.t("user:" + res.msg));
@@ -94,19 +89,12 @@ export function ResetModal({application, destType, buttonText, countryCode = "",
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>{destType === "email" ? i18next.t("user:New Email") : i18next.t("user:New phone")}</Label>
-              <div className="flex items-center gap-2">
-                {destType === "phone" && countryCode !== "" ? (
-                  <span className="shrink-0 text-sm text-muted-foreground">+{Setting.getCountryCode(countryCode)}</span>
-                ) : null}
-                <Input
-                  value={dest}
-                  placeholder={destType === "email"
-                    ? i18next.t("user:Input your email")
-                    : i18next.t("user:Input your phone number")}
-                  onChange={(e) => setDest(e.target.value)}
-                />
-              </div>
+              <Label>{i18next.t("user:New Email")}</Label>
+              <Input
+                value={dest}
+                placeholder={i18next.t("user:Input your email")}
+                onChange={(e) => setDest(e.target.value)}
+              />
             </div>
             <div className="space-y-2">
               <Label>{i18next.t("code:Code you received")}</Label>
@@ -115,8 +103,6 @@ export function ResetModal({application, destType, buttonText, countryCode = "",
                 onChange={setCode}
                 method="reset"
                 dest={dest}
-                destType={destType}
-                countryCode={countryCode}
                 applicationId={Setting.getApplicationName(application)}
                 application={application}
               />

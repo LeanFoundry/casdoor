@@ -95,7 +95,10 @@ export function SearchableSelect({
                   value={option.value}
                   disabled={option.disabled}
                   onSelect={() => {
-                    onChange(option.value);
+                    // as antd's Select: picking the selected option again changes nothing
+                    if (option.value !== value) {
+                      onChange(option.value);
+                    }
                     setOpen(false);
                   }}
                 >

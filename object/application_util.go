@@ -180,13 +180,6 @@ func extendApplicationWithSigninMethods(application *Application) (err error) {
 			signinMethod := &SigninMethod{Name: "Verification code", DisplayName: "Verification code", Rule: "All"}
 			application.SigninMethods = append(application.SigninMethods, signinMethod)
 		}
-		if application.EnableWebAuthn {
-			signinMethod := &SigninMethod{Name: "WebAuthn", DisplayName: "WebAuthn", Rule: "None"}
-			application.SigninMethods = append(application.SigninMethods, signinMethod)
-		}
-
-		signinMethod := &SigninMethod{Name: "Face ID", DisplayName: "Face ID", Rule: "None"}
-		application.SigninMethods = append(application.SigninMethods, signinMethod)
 	}
 
 	// The "Hide password" rule used to be named "Hide-Password", normalize the legacy
@@ -210,7 +203,6 @@ func extendApplicationWithSignupItems(application *Application) (err error) {
 			{Name: "Password", Visible: true, Required: true, Prompted: false, Rule: "None"},
 			{Name: "Confirm password", Visible: true, Required: true, Prompted: false, Rule: "None"},
 			{Name: "Email", Visible: true, Required: true, Prompted: false, Rule: "None"},
-			{Name: "Phone", Visible: true, Required: true, Prompted: false, Rule: "None"},
 			{Name: "Agreement", Visible: true, Required: true, Prompted: false, Rule: "None"},
 			{Name: "Tag", Visible: false, Required: false, Prompted: false, Rule: "None"},
 			{Name: "Languages", Visible: true, Required: false, Prompted: false, Rule: "None"},
@@ -249,6 +241,15 @@ func GetMaskedApplication(application *Application, userId string) *Application 
 	}
 	if application.FailedSigninFrozenTime == 0 {
 		application.FailedSigninFrozenTime = DefaultFailedSigninFrozenTime
+	}
+
+	// nobody reads these back, organization admins included
+	if organization := application.OrganizationObj; organization != nil {
+		for _, secret := range []*string{&organization.MasterPassword, &organization.DefaultPassword, &organization.MasterVerificationCode} {
+			if *secret != "" {
+				*secret = "***"
+			}
+		}
 	}
 
 	isOrgUser := false
@@ -295,7 +296,6 @@ func GetMaskedApplication(application *Application, userId string) *Application 
 	application.EnableSamlC14n10 = false
 	application.EnableSamlPostBinding = false
 	application.DisableSamlAttributes = false
-	application.EnableWebAuthn = false
 	application.EnableLinkWithEmail = false
 	application.SamlReplyUrl = "***"
 	application.SamlSingleLogoutUrl = "***"
@@ -307,16 +307,15 @@ func GetMaskedApplication(application *Application, userId string) *Application 
 		}
 
 		category := providerItem.Provider.Category
-		if category == "OAuth" || category == "Captcha" || category == "SAML" || category == "Face ID" {
+		if category == "OAuth" || category == "Captcha" || category == "SAML" {
 			providerItems = append(providerItems, providerItem)
-		} else if category == "Email" || category == "SMS" {
-			// The login pages need to know whether an Email or SMS provider is available,
+		} else if category == "Email" {
+			// The login pages need to know whether an Email provider is available,
 			// e.g. the forget-password page hides the verification methods that have no
 			// provider. So keep the provider item, but only expose its category and rule
 			// and hide all the provider's own (sensitive) config.
 			providerItems = append(providerItems, &ProviderItem{
-				CountryCodes: providerItem.CountryCodes,
-				Rule:         providerItem.Rule,
+				Rule: providerItem.Rule,
 				Provider: &Provider{
 					Category: category,
 				},
@@ -324,8 +323,7 @@ func GetMaskedApplication(application *Application, userId string) *Application 
 		} else if category == "MFA" || category == "Notification" {
 			// the MFA setup page needs the provider's ID, but not its config
 			providerItems = append(providerItems, &ProviderItem{
-				CountryCodes: providerItem.CountryCodes,
-				Rule:         providerItem.Rule,
+				Rule: providerItem.Rule,
 				Provider: &Provider{
 					Owner:    providerItem.Provider.Owner,
 					Name:     providerItem.Provider.Name,
@@ -365,17 +363,11 @@ func GetMaskedApplication(application *Application, userId string) *Application 
 		application.OrganizationObj.PasswordType = "***"
 		application.OrganizationObj.PasswordSalt = "***"
 		application.OrganizationObj.IpWhitelist = "***"
-		application.OrganizationObj.KerberosRealm = "***"
-		application.OrganizationObj.KerberosKdcHost = "***"
-		application.OrganizationObj.KerberosKeytab = "***"
-		application.OrganizationObj.KerberosServiceName = "***"
 		application.OrganizationObj.InitScore = -1
 		application.OrganizationObj.EnableSoftDeletion = false
 		application.OrganizationObj.OrgBalance = -1
 		application.OrganizationObj.UserBalance = -1
 		application.OrganizationObj.BalanceCredit = -1
-		application.OrganizationObj.SecurityPolicy = application.OrganizationObj.SecurityPolicy.getPublic()
-		application.OrganizationObj.EnterprisePolicy = application.OrganizationObj.EnterprisePolicy.getPublic()
 
 		if !isOrgUser {
 			application.OrganizationObj.MfaItems = nil
@@ -389,14 +381,6 @@ func GetMaskedApplication(application *Application, userId string) *Application 
 }
 
 func GetMaskedApplications(applications []*Application, userId string) []*Application {
-	isGlobalAdmin, err := isUserIdGlobalAdmin(userId)
-	if err != nil {
-		panic(err)
-	}
-	if isGlobalAdmin {
-		return applications
-	}
-
 	for _, application := range applications {
 		application = GetMaskedApplication(application, userId)
 	}
@@ -714,16 +698,6 @@ func (application *Application) GetId() string {
 	return fmt.Sprintf("%s/%s", application.Owner, application.Name)
 }
 
-// FormFillExtensionRedirectUri is where Chrome hands the OAuth sign-in of the Casdoor browser extension from the
-// Chrome Web Store back to it. Only that extension can receive it, so the authorization code flow of every application
-// accepts it, and the users of any application can sign in to the extension without setting it up.
-const FormFillExtensionRedirectUri = "https://bnjbegmkpjbcpneclidlbloadenondlm.chromiumapp.org/"
-
-// IsOAuthRedirectUriValid tells whether an authorization code may be sent to the redirect URI
-func (application *Application) IsOAuthRedirectUriValid(redirectUri string) bool {
-	return redirectUri == FormFillExtensionRedirectUri || application.IsRedirectUriValid(redirectUri)
-}
-
 func (application *Application) IsRedirectUriValid(redirectUri string) bool {
 	if isScriptUrl(redirectUri) {
 		return false
@@ -818,38 +792,12 @@ func (application *Application) IsPasswordEnabled() bool {
 	return application.HasSigninMethod("Password")
 }
 
-func (application *Application) IsPasswordWithLdapEnabled() bool {
-	if len(application.SigninMethods) == 0 {
-		return application.EnablePassword
-	} else {
-		for _, signinMethod := range application.SigninMethods {
-			if signinMethod.Name == "Password" && signinMethod.Rule == "All" {
-				return true
-			}
-		}
-		return false
-	}
-}
-
 func (application *Application) IsCodeSigninViaEmailEnabled() bool {
 	if len(application.SigninMethods) == 0 {
 		return application.EnableCodeSignin
 	} else {
 		for _, signinMethod := range application.SigninMethods {
-			if signinMethod.Name == "Verification code" && signinMethod.Rule != "Phone only" {
-				return true
-			}
-		}
-		return false
-	}
-}
-
-func (application *Application) IsCodeSigninViaSmsEnabled() bool {
-	if len(application.SigninMethods) == 0 {
-		return application.EnableCodeSignin
-	} else {
-		for _, signinMethod := range application.SigninMethods {
-			if signinMethod.Name == "Verification code" && signinMethod.Rule != "Email only" {
+			if signinMethod.Name == "Verification code" {
 				return true
 			}
 		}
@@ -877,10 +825,10 @@ func (application *Application) IsMagicLinkSignupEnabled() bool {
 	return false
 }
 
-// NextSignup answers a verification-code sign-in of an email or phone that has no account yet
+// NextSignup answers a verification-code sign-in of an email that has no account yet
 const NextSignup = "NextSignup"
 
-// IsCodeSigninSignupEnabled tells whether a verification-code sign-in of an email or phone
+// IsCodeSigninSignupEnabled tells whether a verification-code sign-in of an email
 // that has no account may go on to the application's own signup page, which takes the
 // address the code proved and asks for the rest of the signup items
 func (application *Application) IsCodeSigninSignupEnabled(verifyType string) bool {
@@ -888,10 +836,7 @@ func (application *Application) IsCodeSigninSignupEnabled(verifyType string) boo
 		return false
 	}
 
-	if verifyType == VerifyTypeEmail {
-		return application.IsCodeSigninViaEmailEnabled() && application.IsSignupFieldVisible("Email")
-	}
-	return application.IsCodeSigninViaSmsEnabled() && application.IsSignupFieldVisible("Phone")
+	return verifyType == VerifyTypeEmail && application.IsCodeSigninViaEmailEnabled() && application.IsSignupFieldVisible("Email")
 }
 
 // IsSelfSignupEnabled tells whether users may sign themselves up on the signup page, by a
@@ -910,18 +855,6 @@ func (application *Application) IsSignupAllowedFor(organization string) bool {
 		return true
 	}
 	return organization == application.Organization
-}
-
-func (application *Application) IsLdapEnabled() bool {
-	return application.HasSigninMethod("LDAP")
-}
-
-func (application *Application) IsWebAuthnEnabled() bool {
-	return application.HasSigninMethod("WebAuthn")
-}
-
-func (application *Application) IsFaceIdEnabled() bool {
-	return application.HasSigninMethod("Face ID")
 }
 
 func (application *Application) IsOriginValid(origin string) bool {
@@ -1043,7 +976,7 @@ func applicationChangeTrigger(oldName string, newName string) error {
 	}
 
 	var permissions []*Permission
-	err = ormer.Engine.Find(&permissions)
+	err = session.Find(&permissions)
 	if err != nil {
 		return err
 	}
@@ -1061,5 +994,143 @@ func applicationChangeTrigger(oldName string, newName string) error {
 		}
 	}
 
+	// a deleted application of the new name leaves its sessions behind, they would collide
+	_, err = session.Where("application=?", newName).Delete(&Session{})
+	if err != nil {
+		return err
+	}
+
+	for _, bean := range []interface{}{
+		&Token{Application: newName}, &Session{Application: newName}, &Invitation{Application: newName},
+		&Key{Application: newName}, &MagicLink{Application: newName},
+	} {
+		_, err = session.Where("application=?", oldName).Cols("application").Update(bean)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = session.Where("application=?", util.GetId("admin", oldName)).Cols("application").Update(&SamlSession{Application: util.GetId("admin", newName)})
+	if err != nil {
+		return err
+	}
+
+	// the application row moves in the same transaction, so a taken name rolls everything back
+	_, err = session.Where("name=?", oldName).Cols("name").Update(&Application{Name: newName})
+	if err != nil {
+		return err
+	}
+
 	return session.Commit()
+}
+
+func isScriptUrl(rawUrl string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawUrl))
+	if err != nil {
+		return true
+	}
+
+	scheme := strings.ToLower(u.Scheme)
+	return scheme == "javascript" || scheme == "data" || scheme == "vbscript"
+}
+
+// CheckDuplicateProviderTypes refuses to add a second OIDC or Custom provider of one type to an
+// organization: its users keep one account ID per type, so both providers would sign in to each
+// other's users. Providers that the organization's applications already use are left alone. For the
+// same reason a provider isn't replaced by another one of its type while users have such IDs.
+func CheckDuplicateProviderTypes(application *Application, name string) error {
+	providers, err := getProviderMap(application.Organization)
+	if err != nil {
+		return err
+	}
+
+	applications := []*Application{}
+	err = ormer.Engine.Where("organization = ?", application.Organization).Find(&applications)
+	if err != nil {
+		return err
+	}
+
+	used := map[string]bool{}
+	usedTypes := map[string]string{}
+	removedTypes := map[string]string{}
+	for _, stored := range applications {
+		for _, item := range stored.Providers {
+			provider := providers[item.Name]
+			if provider == nil || provider.Category != "OAuth" {
+				continue
+			}
+			// a provider taken out of this application by the save doesn't count
+			if stored.Name == name && application.GetProviderItem(item.Name) == nil {
+				removedTypes[provider.Type] = item.Name
+				continue
+			}
+			used[item.Name] = true
+			usedTypes[provider.Type] = item.Name
+		}
+	}
+
+	for _, item := range application.Providers {
+		provider := providers[item.Name]
+		if used[item.Name] || provider == nil || provider.Category != "OAuth" || !IsCustomOAuthProvider(provider.Type) || IsFlexibleCustomProvider(provider.Type) {
+			continue
+		}
+		if other, ok := usedTypes[provider.Type]; ok && other != item.Name {
+			return fmt.Errorf("the organization %s already uses the %s provider %s, a second %s provider (%s) would share its user accounts", application.Organization, provider.Type, other, provider.Type, item.Name)
+		}
+		if other, ok := removedTypes[provider.Type]; ok {
+			hasIds, err := hasAccountIds(application.Organization, provider.Type)
+			if err != nil {
+				return err
+			}
+			if hasIds {
+				return fmt.Errorf("users of the organization %s are linked to %s accounts of the provider %s, the provider %s would take them over", application.Organization, provider.Type, other, item.Name)
+			}
+		}
+		usedTypes[provider.Type] = item.Name
+	}
+	return nil
+}
+
+// CheckProviderTypeChange refuses to change a provider from or to the OIDC or a Custom type while
+// users of an organization that uses it have account IDs of that type
+func CheckProviderTypeChange(id string, provider *Provider) error {
+	owner, name, err := util.GetOwnerAndNameFromIdWithError(id)
+	if err != nil {
+		return err
+	}
+	stored, err := getProvider(owner, name)
+	if err != nil || stored == nil || stored.Type == provider.Type {
+		return err
+	}
+
+	applications := []*Application{}
+	err = ormer.Engine.Find(&applications)
+	if err != nil {
+		return err
+	}
+
+	for _, application := range applications {
+		if application.GetProviderItem(name) == nil {
+			continue
+		}
+		for _, providerType := range []string{stored.Type, provider.Type} {
+			hasIds, err := hasAccountIds(application.Organization, providerType)
+			if err != nil {
+				return err
+			}
+			if hasIds {
+				return fmt.Errorf("users of the organization %s are linked to %s accounts, the type of the provider %s can't be changed", application.Organization, providerType, name)
+			}
+		}
+	}
+	return nil
+}
+
+// the types whose account ID has a user column, the column is named after the type
+var accountIdTypeRegex = regexp.MustCompile(`^(OIDC|Custom([2-9]|10)?)$`)
+
+func hasAccountIds(organization string, providerType string) (bool, error) {
+	if !accountIdTypeRegex.MatchString(providerType) {
+		return false, nil
+	}
+	return ormer.Engine.Where("owner = ? AND "+strings.ToLower(providerType)+" <> ?", organization, "").Exist(&User{})
 }

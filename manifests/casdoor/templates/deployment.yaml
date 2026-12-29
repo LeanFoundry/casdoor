@@ -5,16 +5,19 @@ metadata:
   labels:
     {{- include "casdoor.labels" . | nindent 4 }}
 spec:
-  {{- if not .Values.autoscaling.enabled }}
-  replicas: {{ .Values.replicaCount }}
-  {{- end }}
+  # sessions are files of the pod, so there is only one
+  replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       {{- include "casdoor.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       annotations:
-        checksum/config: {{ tpl .Values.config . | toYaml | sha256sum }}
+        {{- if not .Values.configFromSecret }}
+        checksum/config: {{ tpl .Values.config . | sha256sum }}
+        {{- end }}
         {{- if and .Values.initData.enabled (not .Values.initData.existingSecret) (eq (int .Values.initData.watchInterval) 0) }}
         checksum/init-data: {{ .Values.initData.data | toJson | sha256sum }}
         {{- end }}
@@ -31,10 +34,10 @@ spec:
       serviceAccountName: {{ include "casdoor.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-        {{ if .Values.initContainersEnabled }}
+      {{- if .Values.initContainersEnabled }}
       initContainers:
-          {{- tpl .Values.initContainers . | nindent 8 }}
-        {{- end }}
+        {{- tpl .Values.initContainers . | nindent 8 }}
+      {{- end }}
       {{- if .Values.priorityClassName }}
       priorityClassName: {{ .Values.priorityClassName | quote }}
       {{- end }}
@@ -44,7 +47,6 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           image: "{{ .Values.image.repository }}/{{ .Values.image.name }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          # command: ["sleep", "100000000"]
           env:
             - name: RUNNING_IN_DOCKER
               value: "true"
@@ -66,25 +68,31 @@ spec:
             - name: initDataWatchInterval
               value: {{ .Values.initData.watchInterval | quote }}
             {{- end }}
-          {{- if .Values.envFromSecret }}
-            {{ include "casdoor.envFromSecret" .Values.envFromSecret | indent 12 | trim }}
-          {{- end -}}
-          {{ if .Values.envFromConfigmap }}
-            {{ include "casdoor.envFromConfigmap" .Values.envFromConfigmap | indent 12 | trim }}
-          {{- end }}
-          {{- if .Values.envFrom }}
+            {{- range .Values.envFromSecret }}
+            - name: {{ .name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secretName }}
+                  key: {{ .key }}
+            {{- end }}
+            {{- range .Values.envFromConfigmap }}
+            - name: {{ .name }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .configmapName }}
+                  key: {{ .key }}
+            {{- end }}
+          {{- with .Values.envFrom }}
           envFrom:
-            {{ include "casdoor.envFrom" .Values.envFrom | indent 12 | trim }}
+            {{- range . }}
+            - {{ if eq .type "secret" }}secretRef{{ else }}configMapRef{{ end }}:
+                name: {{ .name }}
+            {{- end }}
           {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
               protocol: TCP
-            {{- if .Values.ldap.enabled }}
-            - name: ldap
-              containerPort: 10389
-              protocol: TCP
-            {{- end }}
           {{- range $name := list "startup" "liveness" "readiness" }}
           {{- with index $.Values.probe $name }}
           {{- if .enabled }}
@@ -102,6 +110,12 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if eq .Values.database.driver "sqlite" }}
+            - name: data
+              mountPath: /data
+            {{- end }}
             {{- if .Values.defaultConfigVolumeEnabled }}
             - name: config-volume
               mountPath: /conf
@@ -114,28 +128,30 @@ spec:
             {{- if .Values.extraVolumeMounts }}
             {{- toYaml .Values.extraVolumeMounts | nindent 12 }}
             {{- end }}
-        {{ if .Values.extraContainersEnabled }}
-          {{- .Values.extraContainers | nindent 8 }}
+        {{- if .Values.extraContainersEnabled }}
+        {{- .Values.extraContainers | nindent 8 }}
         {{- end }}
       volumes:
+        # sessions and uploads
+        - name: tmp
+          emptyDir:
+            sizeLimit: 160Mi
+        {{- if eq .Values.database.driver "sqlite" }}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "casdoor.claimName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
         {{- if .Values.defaultConfigVolumeEnabled }}
         - name: config-volume
-          projected:
-            defaultMode: 420
-            sources:
-            {{- if .Values.configFromSecret }}
-              - secret:
-                  name: {{ .Values.configFromSecret }}
-                  items:
-                    - key: app.conf
-                      path: app.conf
-            {{- else }}
-              - configMap:
-                  name: {{ printf "%s-config" (include "casdoor.fullname" .) }}
-                  items:
-                    - key: app.conf
-                      path: app.conf
-            {{- end }}
+          secret:
+            secretName: {{ include "casdoor.configSecretName" . }}
+            items:
+              - key: app.conf
+                path: app.conf
         {{- end }}
         {{- if .Values.initData.enabled }}
         - name: init-data

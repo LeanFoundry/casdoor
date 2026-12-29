@@ -68,7 +68,7 @@ export function CropperDivModal({
       return;
     }
     setLoading(true);
-    ResourceBackend.getResources(user.owner, user.name, "", "", "", "", "", "")
+    ResourceBackend.getResources(user.owner, user.name, 1, 1000, "fileType", "image", "", "")
       .then((res: any) => {
         setLoading(false);
         if (res.status === "error") {

@@ -16,7 +16,9 @@ package object
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/casbin/casbin/v2"
 	"github.com/casbin/casbin/v2/config"
@@ -28,6 +30,29 @@ import (
 )
 
 func getPermissionEnforcer(p *Permission, permissionIDs ...string) (*casbin.Enforcer, error) {
+	enforcer, err := getStoredPermissionEnforcer(p, permissionIDs...)
+	if err != nil {
+		return nil, err
+	}
+
+	// we can rebuild group policies in memory
+	if HasRoleDefinition(enforcer.GetModel()) {
+		targetPermissions, err := getPermissionEnforcerTargets(p, permissionIDs...)
+		if err != nil {
+			return nil, err
+		}
+
+		err = loadRuntimeGroupingPolicies(enforcer, targetPermissions)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return enforcer, nil
+}
+
+// getStoredPermissionEnforcer returns an enforcer with the stored rules only, without the role and group ones
+func getStoredPermissionEnforcer(p *Permission, permissionIDs ...string) (*casbin.Enforcer, error) {
 	// Init an enforcer instance without specifying a model or adapter.
 	// If you specify an adapter, it will load all policies, which is a
 	// heavy process that can slow down the application.
@@ -62,32 +87,59 @@ func getPermissionEnforcer(p *Permission, permissionIDs ...string) (*casbin.Enfo
 		return nil, err
 	}
 
-	// we can rebuild group policies in memory
-	err = loadRuntimeGroupingPolicies(enforcer, p, permissionIDs...)
-	if err != nil {
+	return enforcer, nil
+}
+
+// getUsableAdapter returns the adapter whose table holds the rules of the permission, or nil for the
+// default table. The console stores the adapter as "owner/name".
+func (p *Permission) getUsableAdapter() (*Adapter, error) {
+	owner, name := p.Owner, p.Adapter
+	if strings.Contains(name, "/") {
+		owner, name = util.GetOwnerAndNameFromIdNoCheck(name)
+	}
+	if owner != p.Owner {
+		return nil, nil
+	}
+
+	adapter, err := getAdapter(owner, name)
+	if err != nil || adapter == nil || (!adapter.UseSameDb && !adapter.isBuiltIn()) {
 		return nil, err
 	}
 
-	return enforcer, nil
+	return adapter, nil
+}
+
+func checkPermissionAdapter(permission *Permission) error {
+	if permission.Adapter == "" {
+		return nil
+	}
+
+	adapter, err := permission.getUsableAdapter()
+	if err != nil {
+		return err
+	}
+	if adapter == nil {
+		return fmt.Errorf("the adapter: %s of permission: %s is not found in its organization or does not use the same DB as Casdoor", permission.Adapter, permission.GetId())
+	}
+
+	return nil
 }
 
 func (p *Permission) setEnforcerAdapter(enforcer *casbin.Enforcer) error {
 	tableName := "permission_rule"
-	if len(p.Adapter) != 0 {
-		adapterObj, err := getAdapter(p.Owner, p.Adapter)
-		if err != nil {
-			return err
-		}
-
-		if adapterObj != nil && adapterObj.Table != "" {
-			if !adapterObj.UseSameDb && adapterObj.Owner != "built-in" {
-				return fmt.Errorf("the adapter: %s of permission: %s must use the same DB as Casdoor", adapterObj.GetId(), p.GetId())
-			}
-			tableName = adapterObj.Table
-		}
-	}
 	tableNamePrefix := conf.GetConfigString("tableNamePrefix")
-	adapter, err := xormadapter.NewAdapterByEngineWithTableName(ormer.Engine, tableName, tableNamePrefix)
+	adapterObj, err := p.getUsableAdapter()
+	if err != nil {
+		return err
+	}
+
+	// an adapter's table is named without the prefix, like the enforcers read it
+	if adapterObj != nil && adapterObj.Table != "" {
+		tableName = adapterObj.Table
+		tableNamePrefix = ""
+	}
+
+	adapter, err := getRuleAdapter(ormer.Engine, tableName, tableNamePrefix)
 	if err != nil {
 		return err
 	}
@@ -182,7 +234,7 @@ func (r *permissionRoleResolver) getRoles(owner string) ([]*Role, error) {
 		return roles, nil
 	}
 
-	roles, err := GetRoles(owner)
+	roles, err := getEnabledRoles(owner)
 	if err != nil {
 		return nil, err
 	}
@@ -456,16 +508,7 @@ func getRuntimeGroupingPolicies(permissions []*Permission) ([][]string, error) {
 	return groupingPolicies, nil
 }
 
-func loadRuntimeGroupingPolicies(enforcer *casbin.Enforcer, permission *Permission, permissionIDs ...string) error {
-	if !HasRoleDefinition(enforcer.GetModel()) || !isRbacAllowed() {
-		return nil
-	}
-
-	targetPermissions, err := getPermissionEnforcerTargets(permission, permissionIDs...)
-	if err != nil {
-		return err
-	}
-
+func loadRuntimeGroupingPolicies(enforcer *casbin.Enforcer, targetPermissions []*Permission) error {
 	groupingPolicies, err := getRuntimeGroupingPolicies(targetPermissions)
 	if err != nil {
 		return err
@@ -533,127 +576,80 @@ func getPoliciesDiff(oldPolicies [][]string, newPolicies [][]string) ([][]string
 	return removedPolicies, addedPolicies
 }
 
-type permissionPolicyDiff struct {
-	permission      *Permission
-	permissionIds   []string
-	removedPolicies [][]string
-	addedPolicies   [][]string
-}
-
-// updatePermissionsPolicies replaces the Casbin policies of the old permissions by the ones of the
-// new permissions. Only the difference between the old and the new policies is written, so adding a
-// single role to a permission that already holds thousands of them no longer deletes and re-inserts
-// every policy row of that permission.
+// updatePermissionsPolicies brings the stored Casbin rules of the new permissions in line with their
+// definitions, and removes the rules that the old permissions left under another ID or in another table.
 func updatePermissionsPolicies(oldPermissions []*Permission, newPermissions []*Permission) error {
 	if len(oldPermissions) != len(newPermissions) {
 		return fmt.Errorf("updatePermissionsPolicies: the old permission count: %d doesn't match the new permission count: %d", len(oldPermissions), len(newPermissions))
 	}
 
-	movedOldPermissions := []*Permission{}
-	movedNewPermissions := []*Permission{}
-
-	diffs := map[string]*permissionPolicyDiff{}
-	order := []string{}
-
 	for i, newPermission := range newPermissions {
 		oldPermission := oldPermissions[i]
-
-		// The policies of the old and the new permission are stored in different enforcers.
-		if oldPermission.GetModelAndAdapter() != newPermission.GetModelAndAdapter() {
-			movedOldPermissions = append(movedOldPermissions, oldPermission)
-			movedNewPermissions = append(movedNewPermissions, newPermission)
-			continue
+		if oldPermission.GetId() != newPermission.GetId() || oldPermission.GetModelAndAdapter() != newPermission.GetModelAndAdapter() {
+			err := removePolicies(oldPermission)
+			if err != nil {
+				return err
+			}
 		}
-
-		removedPolicies, addedPolicies := getPoliciesDiff(getPolicies(oldPermission), getPolicies(newPermission))
-		if len(removedPolicies) == 0 && len(addedPolicies) == 0 {
-			continue
-		}
-
-		key := newPermission.GetModelAndAdapter()
-		diff, ok := diffs[key]
-		if !ok {
-			diff = &permissionPolicyDiff{permission: newPermission}
-			diffs[key] = diff
-			order = append(order, key)
-		}
-
-		diff.permissionIds = append(diff.permissionIds, newPermission.GetId())
-		if oldPermission.GetId() != newPermission.GetId() {
-			diff.permissionIds = append(diff.permissionIds, oldPermission.GetId())
-		}
-		diff.removedPolicies = append(diff.removedPolicies, removedPolicies...)
-		diff.addedPolicies = append(diff.addedPolicies, addedPolicies...)
 	}
 
-	for _, key := range order {
-		diff := diffs[key]
+	return syncPermissionsPolicies(newPermissions)
+}
 
-		enforcer, err := getPermissionEnforcer(diff.permission, diff.permissionIds...)
+// rewritePermissionPolicies writes the rules of the permissions that a rename changed. oldPermissions
+// were read before the rename, getNewId gives the ID that each of them has now.
+func rewritePermissionPolicies(oldPermissions []*Permission, getNewId func(permission *Permission) string) error {
+	changedPermissions := []*Permission{}
+	for _, oldPermission := range oldPermissions {
+		permission, err := GetPermission(getNewId(oldPermission))
 		if err != nil {
 			return err
 		}
+		if permission == nil || reflect.DeepEqual(getPolicies(oldPermission), getPolicies(permission)) {
+			continue
+		}
 
-		if len(diff.removedPolicies) != 0 {
-			_, err = enforcer.RemovePolicies(diff.removedPolicies)
+		if oldPermission.GetId() != permission.GetId() {
+			// through the new row: the model and adapter of the old one may be renamed too
+			err = removePoliciesById(permission, oldPermission.GetId())
 			if err != nil {
 				return err
 			}
 		}
-
-		if len(diff.addedPolicies) != 0 {
-			_, err = enforcer.AddPolicies(diff.addedPolicies)
-			if err != nil {
-				return err
-			}
-		}
+		changedPermissions = append(changedPermissions, permission)
 	}
-
-	err := removePermissionsPolicies(movedOldPermissions)
-	if err != nil {
-		return err
-	}
-
-	return addPermissionsPolicies(movedNewPermissions)
+	return syncPermissionsPolicies(changedPermissions)
 }
 
-func addPolicies(permission *Permission) error {
-	enforcer, err := getPermissionEnforcer(permission)
-	if err != nil {
-		return err
-	}
+// policiesMutex lets one request at a time write the rules, two at once would leave a mix of both
+var policiesMutex sync.Mutex
 
-	policies := getPolicies(permission)
-
-	_, err = enforcer.AddPolicies(policies)
-	return err
-}
-
-func removePolicies(permission *Permission) error {
-	enforcer, err := getPermissionEnforcer(permission)
-	if err != nil {
-		return err
-	}
-
-	policies := getPolicies(permission)
-
-	_, err = enforcer.RemovePolicies(policies)
-	return err
-}
-
-// applyPermissionsPolicies adds or removes the Casbin policies of the given permissions.
-// Permissions that share the same model and adapter reuse a single enforcer, so the expensive
-// enforcer construction (adapter setup, filtered policy load and runtime grouping policy rebuild)
-// happens once per model/adapter group instead of once per permission.
-func applyPermissionsPolicies(permissions []*Permission, add bool) error {
-	if len(permissions) == 0 {
-		return nil
-	}
+// syncPermissionsPolicies compares the definitions in the database with the stored rules, not with the
+// previous definitions, so that rules lost or left over by an earlier expiry, error or parallel save
+// are repaired. The rules of a group are rewritten only when they differ. A permission that is disabled
+// or pending has no rules.
+func syncPermissionsPolicies(permissions []*Permission) error {
+	policiesMutex.Lock()
+	defer policiesMutex.Unlock()
 
 	groups := map[string][]*Permission{}
 	order := []string{}
-	for _, permission := range permissions {
-		key := permission.GetModelAndAdapter()
+	visited := map[string]bool{}
+	for _, item := range permissions {
+		if visited[item.GetId()] {
+			continue
+		}
+		visited[item.GetId()] = true
+
+		permission, err := GetPermission(item.GetId())
+		if err != nil {
+			return err
+		}
+		if permission == nil {
+			continue
+		}
+
+		key := util.GetId(permission.Owner, permission.GetModelAndAdapter())
 		if _, ok := groups[key]; !ok {
 			order = append(order, key)
 		}
@@ -664,54 +660,135 @@ func applyPermissionsPolicies(permissions []*Permission, add bool) error {
 		group := groups[key]
 
 		permissionIds := make([]string, 0, len(group))
-		for _, permission := range group {
-			permissionIds = append(permissionIds, permission.GetId())
-		}
-
-		enforcer, err := getPermissionEnforcer(group[0], permissionIds...)
-		if err != nil {
-			return err
-		}
-
 		policies := [][]string{}
 		for _, permission := range group {
-			policies = append(policies, getPolicies(permission)...)
+			permissionIds = append(permissionIds, permission.GetId())
+			if permission.isActive() {
+				policies = append(policies, getPolicies(permission)...)
+			}
 		}
 
-		if add {
-			_, err = enforcer.AddPolicies(policies)
-		} else {
-			_, err = enforcer.RemovePolicies(policies)
-		}
+		enforcer, err := getStoredPermissionEnforcer(group[0], permissionIds...)
 		if err != nil {
 			return err
+		}
+
+		// whatever loads or not, a permission without rules must leave none behind
+		for _, permission := range group {
+			if !permission.isActive() {
+				_, err = enforcer.RemoveFilteredPolicy(builtInMaxFields-1, permission.GetId())
+				if err != nil {
+					return err
+				}
+			}
+		}
+
+		removedPolicies, addedPolicies := getPoliciesDiff(enforcer.GetPolicy(), policies)
+		if len(removedPolicies) == 0 && len(addedPolicies) == 0 {
+			continue
+		}
+
+		// by ID, not rule by rule: some values (spaces, commas, quotes) don't load as they were stored
+		for _, permissionId := range permissionIds {
+			_, err = enforcer.RemoveFilteredPolicy(builtInMaxFields-1, permissionId)
+			if err != nil {
+				return err
+			}
+		}
+
+		_, policies = getPoliciesDiff(nil, policies)
+		if len(policies) != 0 {
+			_, err = enforcer.AddPolicies(policies)
+			if err != nil {
+				return err
+			}
 		}
 	}
 
 	return nil
 }
 
-func addPermissionsPolicies(permissions []*Permission) error {
-	return applyPermissionsPolicies(permissions, true)
+func addPolicies(permission *Permission) error {
+	return syncPermissionsPolicies([]*Permission{permission})
 }
 
-func removePermissionsPolicies(permissions []*Permission) error {
-	return applyPermissionsPolicies(permissions, false)
+// removePolicies removes every stored rule of the permission, whatever it was generated from
+func removePolicies(permission *Permission) error {
+	return removePoliciesById(permission, permission.GetId())
+}
+
+// removePoliciesById removes the rules stored under permissionId from the table that the permission uses
+func removePoliciesById(permission *Permission, permissionId string) error {
+	policiesMutex.Lock()
+	defer policiesMutex.Unlock()
+
+	enforcer, err := getStoredPermissionEnforcer(permission)
+	if err != nil {
+		return err
+	}
+
+	_, err = enforcer.RemoveFilteredPolicy(builtInMaxFields-1, permissionId)
+	return err
+}
+
+// getDecisionEnforcer returns the enforcer that answers requests for the permissions, leaving out the
+// disabled and unapproved ones, or nil when none is left. A permission without rules in its table (e.g.
+// saved before its selected adapter was used) is evaluated from its definition.
+func getDecisionEnforcer(permission *Permission, permissionIds ...string) (*casbin.Enforcer, error) {
+	targets, err := getPermissionEnforcerTargets(permission, permissionIds...)
+	if err != nil {
+		return nil, err
+	}
+
+	activePermissions := []*Permission{}
+	activeIds := []string{}
+	for _, target := range targets {
+		if target.isActive() {
+			activePermissions = append(activePermissions, target)
+			activeIds = append(activeIds, target.GetId())
+		}
+	}
+	if len(activePermissions) == 0 {
+		return nil, nil
+	}
+
+	enforcer, err := getStoredPermissionEnforcer(activePermissions[0], activeIds...)
+	if err != nil {
+		return nil, err
+	}
+
+	if HasRoleDefinition(enforcer.GetModel()) {
+		err = loadRuntimeGroupingPolicies(enforcer, activePermissions)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	enforcer.EnableAutoSave(false)
+	for _, target := range activePermissions {
+		if len(enforcer.GetFilteredPolicy(builtInMaxFields-1, target.GetId())) == 0 {
+			// reloaded: the caller's copy may have had its users removed for display
+			stored, err := GetPermission(target.GetId())
+			if err != nil {
+				return nil, err
+			}
+			if stored == nil {
+				continue
+			}
+
+			_, err = enforcer.AddPolicies(getPolicies(stored))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	return enforcer, nil
 }
 
 func Enforce(permission *Permission, request []interface{}, permissionIds ...string) (bool, error) {
-	enforcer, err := getPermissionEnforcer(permission, permissionIds...)
-	if err != nil {
-		return false, err
-	}
-
-	err = checkAbacEdition(enforcer.GetModel(), [][]interface{}{request})
-	if err != nil {
-		return false, err
-	}
-
-	err = checkPermissionsEdition(permission, permissionIds...)
-	if err != nil {
+	enforcer, err := getDecisionEnforcer(permission, permissionIds...)
+	if err != nil || enforcer == nil {
 		return false, err
 	}
 
@@ -723,19 +800,12 @@ func Enforce(permission *Permission, request []interface{}, permissionIds ...str
 }
 
 func BatchEnforce(permission *Permission, requests [][]interface{}, permissionIds ...string) ([]bool, error) {
-	enforcer, err := getPermissionEnforcer(permission, permissionIds...)
+	enforcer, err := getDecisionEnforcer(permission, permissionIds...)
 	if err != nil {
 		return nil, err
 	}
-
-	err = checkAbacEdition(enforcer.GetModel(), requests)
-	if err != nil {
-		return nil, err
-	}
-
-	err = checkPermissionsEdition(permission, permissionIds...)
-	if err != nil {
-		return nil, err
+	if enforcer == nil {
+		return make([]bool, len(requests)), nil
 	}
 
 	// Convert each element in every row for ABAC support.
@@ -765,34 +835,20 @@ func getEnforcers(userId string) ([]*casbin.Enforcer, error) {
 		permissions = append(permissions, permissionsByRole...)
 	}
 
-	if !isRbacAllowed() {
-		directPermissions, err := getPermissionsByUser(userId)
-		if err != nil {
-			return nil, err
-		}
-		directIds := map[string]bool{}
-		for _, permission := range directPermissions {
-			directIds[permission.GetId()] = true
-		}
-		for _, permission := range permissions {
-			if !directIds[permission.GetId()] {
-				return nil, requireRbac()
-			}
-		}
-	}
-
 	return getPermissionEnforcers(permissions)
 }
 
 func getPermissionEnforcers(permissions []*Permission) ([]*casbin.Enforcer, error) {
 	var enforcers []*casbin.Enforcer
 	for _, permission := range permissions {
-		enforcer, err := getPermissionEnforcer(permission)
+		enforcer, err := getDecisionEnforcer(permission)
 		if err != nil {
 			return nil, err
 		}
 
-		enforcers = append(enforcers, enforcer)
+		if enforcer != nil {
+			enforcers = append(enforcers, enforcer)
+		}
 	}
 	return enforcers, nil
 }
@@ -850,7 +906,7 @@ p = sub, obj, act, eft, "", permissionId
 g = _, _
 
 [policy_effect]
-e = some(where (p.eft == allow))
+e = some(where (p.eft == allow)) && !some(where (p.eft == deny))
 
 [matchers]
 m = g(r.sub, p.sub) && r.obj == p.obj && r.act == p.act`

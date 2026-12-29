@@ -1,13 +1,80 @@
 suite: test deployment
 templates:
   - deployment.yaml
+  - secrets.yaml
 chart:
   version: 1.0.0
   appVersion: 1.2.3
 tests:
-  - it: manifest should match snapshot
+  - it: keeps the SQLite database on the claim of the release
+    template: deployment.yaml
     asserts:
-      - matchSnapshot: {}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            persistentVolumeClaim:
+              claimName: RELEASE-NAME-casdoor-data
+      - equal:
+          path: spec.replicas
+          value: 1
+  - it: needs no volume with postgres
+    set:
+      database.driver: postgres
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+          any: true
+  - it: refuses a database the server does not support
+    set:
+      database.driver: mysql
+    template: secrets.yaml
+    asserts:
+      - failedTemplate:
+          errorMessage: database.driver must be postgres or sqlite
+  - it: uses the existing config secret and creates none
+    set:
+      configFromSecret: my-config
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: secrets.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config-volume
+            secret:
+              secretName: my-config
+              items:
+                - key: app.conf
+                  path: app.conf
+        template: deployment.yaml
+  - it: adds several entries of every kind to the environment
+    set:
+      envFromSecret:
+        - {name: A, secretName: s, key: a}
+        - {name: B, secretName: s, key: b}
+      envFromConfigmap:
+        - {name: C, configmapName: c, key: c}
+        - {name: D, configmapName: c, key: d}
+      envFrom:
+        - {type: secret, name: s1}
+        - {type: secret, name: s2}
+        - {type: configmap, name: c1}
+    template: deployment.yaml
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 5
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef: {name: s1}
+            - secretRef: {name: s2}
+            - configMapRef: {name: c1}
   - it: has extraVolume and extraVolumeMounts
     set:
       extraVolumes:
@@ -16,11 +83,22 @@ tests:
       extraVolumeMounts:
         - name: extra-volume
           mountPath: /extra-volume
+    template: deployment.yaml
     asserts:
-      - matchSnapshot: {}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: extra-volume
+            emptyDir: {}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: extra-volume
+            mountPath: /extra-volume
   - it: mounts the init data and passes its settings when initData is enabled
     set:
       initData.enabled: true
+    template: deployment.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -50,6 +128,7 @@ tests:
     set:
       initData.enabled: true
       initData.existingSecret: casdoor-init-data
+    template: deployment.yaml
     asserts:
       - contains:
           path: spec.template.spec.volumes
@@ -63,6 +142,7 @@ tests:
   - it: passes the initial admin password from a value
     set:
       initAdminPassword.value: admin-password
+    template: deployment.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -72,6 +152,7 @@ tests:
   - it: reads the initial admin password from an existing secret
     set:
       initAdminPassword.existingSecret: casdoor-admin
+    template: deployment.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -85,6 +166,7 @@ tests:
     set:
       initAdminPassword.value: admin-password
       initAdminPassword.existingSecret: casdoor-admin
+    template: deployment.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -99,6 +181,7 @@ tests:
       probe.liveness.enabled: false
       probe.startup.failureThreshold: 60
       probe.readiness.timeoutSeconds: 2
+    template: deployment.yaml
     asserts:
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe

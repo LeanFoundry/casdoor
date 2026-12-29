@@ -11,35 +11,6 @@
       "passwordOptions": [
         "AtLeast6"
       ],
-      "countryCodes": [
-        "US",
-        "GB",
-        "ES",
-        "FR",
-        "DE",
-        "CN",
-        "JP",
-        "KR",
-        "VN",
-        "ID",
-        "SG",
-        "IN",
-        "IT",
-        "MY",
-        "TR",
-        "DZ",
-        "IL",
-        "PH",
-        "NL",
-        "PL",
-        "FI",
-        "SE",
-        "UA",
-        "KZ",
-        "CZ",
-        "SK",
-        "AZ"
-      ],
       "defaultAvatar": "",
       "defaultApplication": "",
       "defaultTokenFormat": "JWT",
@@ -75,8 +46,6 @@
         {"name": "User type", "visible": true, "viewRule": "Public", "modifyRule": "Admin"},
         {"name": "Password", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
         {"name": "Email", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
-        {"name": "Phone", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
-        {"name": "Country code", "visible": true, "viewRule": "Public", "modifyRule": "Admin"},
         {"name": "Country/Region", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
         {"name": "Location", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
         {"name": "Address", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
@@ -95,11 +64,6 @@
         {"name": "Gender", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
         {"name": "Birthday", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
         {"name": "Education", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
-        {"name": "Balance", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
-        {"name": "Balance credit", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
-        {"name": "Balance currency", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
-        {"name": "Cart", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
-        {"name": "Transactions", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
         {"name": "UID number", "visible": true, "viewRule": "Admin", "modifyRule": "Admin"},
         {"name": "Score", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
         {"name": "Karma", "visible": true, "viewRule": "Public", "modifyRule": "Self"},
@@ -118,10 +82,8 @@
         {"name": "Is deleted", "visible": true, "viewRule": "Admin", "modifyRule": "Admin"},
         {"name": "Multi-factor authentication", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
         {"name": "MFA items", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
-        {"name": "WebAuthn credentials", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
         {"name": "Last change password time", "visible": true, "viewRule": "Admin", "modifyRule": "Admin"},
         {"name": "Managed accounts", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
-        {"name": "Face ID", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
         {"name": "MFA accounts", "visible": true, "viewRule": "Self", "modifyRule": "Self"},
         {"name": "Need update password", "visible": true, "viewRule": "Admin", "modifyRule": "Admin"},
         {"name": "IP whitelist", "visible": true, "viewRule": "Admin", "modifyRule": "Admin"}
@@ -148,8 +110,7 @@
           "canSignUp": true,
           "canSignIn": true,
           "canUnlink": false,
-          "prompted": false,
-          "alertType": "None"
+          "prompted": false
         }
       ],
       "signinMethods": [
@@ -162,16 +123,6 @@
           "name": "Verification code",
           "displayName": "Verification code",
           "rule": "All"
-        },
-        {
-          "name": "WebAuthn",
-          "displayName": "WebAuthn",
-          "rule": "None"
-        },
-        {
-          "name": "Face ID",
-          "displayName": "Face ID",
-          "rule": "None"
         }
       ],
       "signupItems": [
@@ -218,13 +169,6 @@
           "rule": "None"
         },
         {
-          "name": "Phone",
-          "visible": true,
-          "required": true,
-          "prompted": false,
-          "rule": "None"
-        },
-        {
           "name": "Agreement",
           "visible": true,
           "required": true,
@@ -259,8 +203,6 @@
       "displayName": "",
       "avatar": "",
       "email": "",
-      "phone": "",
-      "countryCode": "",
       "address": [],
       "addresses": [],
       "affiliation": "",
@@ -298,20 +240,6 @@
       "privateKey": ""
     }
   ],
-  "ldaps": [
-    {
-      "id": "",
-      "owner": "",
-      "serverName": "",
-      "host": "",
-      "port": 389,
-      "username": "",
-      "password": "",
-      "baseDn": "",
-      "autoSync": 0,
-      "lastSync": ""
-    }
-  ],
   "models": [
     {
       "owner": "",
@@ -333,53 +261,6 @@
       "resources": [],
       "roles": [],
       "users": []
-    }
-  ],
-  "payments": [
-    {
-      "currency": "",
-      "detail": "",
-      "displayName": "",
-      "invoiceRemark": "",
-      "invoiceTaxId": "",
-      "invoiceTitle": "",
-      "invoiceType": "",
-      "invoiceUrl": "",
-      "message": "",
-      "name": "",
-      "organization": "",
-      "owner": "",
-      "payUrl": "",
-      "personEmail": "",
-      "personIdCard": "",
-      "personName": "",
-      "personPhone": "",
-      "price": 0,
-      "productDisplayName": "",
-      "productName": "",
-      "provider": "",
-      "returnUrl": "",
-      "state": "",
-      "tag": "",
-      "type": "",
-      "user": ""
-    }
-  ],
-  "products": [
-    {
-      "currency": "",
-      "detail": "",
-      "displayName": "",
-      "image": "",
-      "name": "",
-      "owner": "",
-      "price": 0,
-      "providers": [],
-      "quantity": 0,
-      "returnUrl": "",
-      "sold": 0,
-      "state": "",
-      "tag": ""
     }
   ],
   "resources": [
@@ -408,36 +289,6 @@
       "users": []
     }
   ],
-  "syncers": [
-    {
-      "affiliationTable": "",
-      "avatarBaseUrl": "",
-      "database": "",
-      "databaseType": "",
-      "errorText": "",
-      "host": "",
-      "isEnabled": false,
-      "name": "",
-      "organization": "",
-      "owner": "",
-      "password": "",
-      "port": 0,
-      "syncInterval": 0,
-      "table": "",
-      "tableColumns": [
-        {
-          "casdoorName": "",
-          "isHashed": true,
-          "name": "",
-          "type": "",
-          "values": []
-        }
-      ],
-      "tablePrimaryKey": "",
-      "type": "",
-      "user": ""
-    }
-  ],
   "tokens": [
     {
       "accessToken": "",
@@ -457,25 +308,6 @@
       "user": ""
     }
   ],
-  "webhooks": [
-    {
-      "contentType": "",
-      "events": [],
-      "headers": [
-        {
-          "name": "",
-          "value": ""
-        }
-      ],
-      "isEnabled": true,
-      "isUserExtended": true,
-      "method": "",
-      "name": "",
-      "organization": "",
-      "owner": "",
-      "url": ""
-    }
-  ],
   "groups": [
     {
       "owner": "",
@@ -484,7 +316,7 @@
       "manager": "",
       "contactEmail": "",
       "type": "",
-      "parent_id": "",
+      "parentId": "",
       "isTopGroup": true,
       "title": "",
       "key": "",
@@ -514,35 +346,7 @@
       "displayName": "",
       "description": "",
       "model": "",
-      "adapter": "",
-      "enforcer": ""
-    }
-  ],
-  "plans": [
-    {
-      "owner": "",
-      "name": "",
-      "displayName": "",
-      "description": "",
-      "price": 0,
-      "currency": "",
-      "period": "",
-      "product": "",
-      "paymentProviders": [],
-      "isEnabled": true,
-      "role": ""
-    }
-  ],
-  "pricings": [
-    {
-      "owner": "",
-      "name": "",
-      "displayName": "",
-      "description": "",
-      "plans": [],
-      "isEnabled": true,
-      "trialDuration": 0,
-      "application": ""
+      "adapter": ""
     }
   ]
 }

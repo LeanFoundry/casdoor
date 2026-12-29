@@ -84,7 +84,7 @@ func GetDashboardProviderDistribution(owner string) ([]*ProviderTypeCount, error
 }
 
 // GetDashboardMfaCoverage returns MFA adoption statistics for users in the given owner.
-// A user is considered "enabled" when phone MFA, email MFA, or a preferred MFA type is set.
+// A user is considered "enabled" when email MFA or a preferred MFA type is set.
 func GetDashboardMfaCoverage(owner string) (*MfaCoverageData, error) {
 	if owner == "All" {
 		owner = ""
@@ -102,8 +102,8 @@ func GetDashboardMfaCoverage(owner string) (*MfaCoverageData, error) {
 	}
 
 	// Group MFA conditions inside parentheses so the optional owner AND is appended correctly.
-	mfaCond := "(mfa_phone_enabled = ? OR mfa_email_enabled = ? OR (preferred_mfa_type IS NOT NULL AND preferred_mfa_type != ''))"
-	enabledQuery := ormer.Engine.Table(tableName).Where(mfaCond, true, true)
+	mfaCond := "(mfa_email_enabled = ? OR (preferred_mfa_type IS NOT NULL AND preferred_mfa_type != ''))"
+	enabledQuery := ormer.Engine.Table(tableName).Where(mfaCond, true)
 	if owner != "" {
 		enabledQuery = enabledQuery.And("owner = ?", owner)
 	}

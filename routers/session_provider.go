@@ -23,22 +23,28 @@ import (
 	"github.com/beego/beego/v2/core/logs"
 	"github.com/beego/beego/v2/server/web/context"
 	"github.com/beego/beego/v2/server/web/session"
-	_ "github.com/beego/beego/v2/server/web/session/redis"
-	_ "github.com/beego/beego/v2/server/web/session/redis_cluster"
 	"github.com/casdoor/casdoor/util"
 )
 
-const fileSessionGcInterval = time.Hour
+const (
+	fileSessionGcInterval = time.Hour
+	// a file takes a 4 KiB block, and anonymous requests must not fill the session volume
+	maxAnonymousSessions = 4096
+)
 
-// lazySessionProvider wraps a beego provider ("file", "redis", "redis_cluster") so that a new session is only
+// lazySessionProvider wraps a beego provider ("file") so that a new session is only
 // written to the store once it holds data, instead of one entry for every request that comes without a session cookie
 type lazySessionProvider struct {
 	session.Provider
-	gcInterval time.Duration
+	gcInterval     time.Duration
+	anonymousLimit int
+
+	anonymousLock sync.Mutex
+	anonymousIds  []string // sessions written without a user, the oldest first
 }
 
 type lazySessionStore struct {
-	provider  session.Provider
+	owner     *lazySessionProvider
 	sid       string
 	lock      sync.RWMutex
 	values    map[interface{}]interface{}
@@ -48,8 +54,6 @@ type lazySessionStore struct {
 
 func init() {
 	registerLazySessionProvider("file", fileSessionGcInterval)
-	registerLazySessionProvider("redis", 0)
-	registerLazySessionProvider("redis_cluster", 0)
 }
 
 func registerLazySessionProvider(name string, gcInterval time.Duration) {
@@ -57,7 +61,7 @@ func registerLazySessionProvider(name string, gcInterval time.Duration) {
 	if err != nil {
 		panic(err)
 	}
-	session.Register(GetLazySessionProvider(name), &lazySessionProvider{Provider: provider, gcInterval: gcInterval})
+	session.Register(GetLazySessionProvider(name), &lazySessionProvider{Provider: provider, gcInterval: gcInterval, anonymousLimit: maxAnonymousSessions})
 }
 
 // GetLazySessionProvider returns the name of the lazy wrapper registered for a beego session provider
@@ -99,14 +103,45 @@ func (p *lazySessionProvider) SessionRegenerate(ctx stdcontext.Context, oldSid, 
 		return nil, err
 	}
 	if exists {
-		return p.Provider.SessionRegenerate(ctx, oldSid, sid)
+		store, err := p.Provider.SessionRegenerate(ctx, oldSid, sid)
+		if err == nil && !isUserSession(ctx, store) {
+			p.trackAnonymous(ctx, sid)
+		}
+		return store, err
 	}
 
 	return p.newLazySessionStore(sid), nil
 }
 
 func (p *lazySessionProvider) newLazySessionStore(sid string) *lazySessionStore {
-	return &lazySessionStore{provider: p.Provider, sid: sid, values: map[interface{}]interface{}{}}
+	return &lazySessionStore{owner: p, sid: sid, values: map[interface{}]interface{}{}}
+}
+
+func isUserSession(ctx stdcontext.Context, store session.Store) bool {
+	username, _ := store.Get(ctx, "username").(string)
+	return username != ""
+}
+
+// trackAnonymous remembers a session without a user and destroys the oldest ones over the limit,
+// unless a user has signed in to them since
+func (p *lazySessionProvider) trackAnonymous(ctx stdcontext.Context, sid string) {
+	p.anonymousLock.Lock()
+	defer p.anonymousLock.Unlock()
+
+	p.anonymousIds = append(p.anonymousIds, sid)
+	for len(p.anonymousIds) > p.anonymousLimit {
+		oldest := p.anonymousIds[0]
+		p.anonymousIds = p.anonymousIds[1:]
+
+		if exists, err := p.Provider.SessionExist(ctx, oldest); err != nil || !exists {
+			continue
+		}
+		store, err := p.Provider.SessionRead(ctx, oldest)
+		if err == nil && isUserSession(ctx, store) {
+			continue
+		}
+		_ = p.Provider.SessionDestroy(ctx, oldest)
+	}
 }
 
 func (s *lazySessionStore) Set(ctx stdcontext.Context, key, value interface{}) error {
@@ -147,7 +182,7 @@ func (s *lazySessionStore) SessionRelease(ctx stdcontext.Context, w http.Respons
 		return
 	}
 
-	store, err := s.provider.SessionRead(ctx, s.sid)
+	store, err := s.owner.Provider.SessionRead(ctx, s.sid)
 	if err != nil {
 		logs.Error("SessionRead failed, error: %s", err)
 		return
@@ -157,6 +192,9 @@ func (s *lazySessionStore) SessionRelease(ctx stdcontext.Context, w http.Respons
 		_ = store.Set(ctx, key, value)
 	}
 	store.SessionRelease(ctx, w)
+	if !s.persisted && !isUserSession(ctx, store) {
+		s.owner.trackAnonymous(ctx, s.sid)
+	}
 	s.persisted = true
 }
 

@@ -62,76 +62,31 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
-Create dataSourceName used in the configmap
+Create dataSourceName used in app.conf
 */}}
 {{- define "casdoor.dataSourceName" -}}
-{{- if eq .Values.database.driver "mysql" -}}
-{{ .Values.database.user }}:{{ .Values.database.password }}@tcp({{ .Values.database.host }}:{{ default "3306" .Values.database.port }})/
-{{- else if eq .Values.database.driver "postgres" -}}
-"user={{ .Values.database.user }} password={{ .Values.database.password }} host={{ .Values.database.host }} port={{ default "5432" .Values.database.port }} dbname={{ .Values.database.databaseName }} sslmode={{ .Values.database.sslMode }}"
-{{- else if eq .Values.database.driver "cockroachdb" -}}
-"user={{ .Values.database.user }} password={{ .Values.database.password }} host={{ .Values.database.host }} port={{ default "26257" .Values.database.port }} dbname={{ .Values.database.databaseName }} sslmode={{ .Values.database.sslMode }} serial_normalization=virtual_sequence"
+{{- if eq .Values.database.driver "postgres" -}}
+"user={{ .Values.database.user }} password={{ .Values.database.password }} host={{ .Values.database.host }} port={{ .Values.database.port }} dbname={{ .Values.database.databaseName }} sslmode={{ .Values.database.sslMode }}"
+{{- else if eq .Values.database.driver "sqlite" -}}
+file:/data/casdoor.db?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)
 {{- else -}}
-file:casdoor.db?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)
+{{- fail "database.driver must be postgres or sqlite" -}}
 {{- end }}
 {{- end }}
 
 {{/*
-Create dbName used in the configmap
+Name of the Secret holding app.conf
 */}}
-{{- define "casdoor.dbName" -}}
-{{- if eq .Values.database.driver "mysql" -}}
-{{ .Values.database.databaseName }}
-{{- else if eq .Values.database.driver "postgres" -}}
-{{ .Values.database.databaseName }}
-{{- else if eq .Values.database.driver "cockroachdb" -}}
-{{ .Values.database.databaseName }}
-{{- else -}}
-{{ .Values.database.databaseName }}
-{{- end }}
+{{- define "casdoor.configSecretName" -}}
+{{- .Values.configFromSecret | default (printf "%s-config" (include "casdoor.fullname" .)) }}
 {{- end }}
 
 {{/*
-Create EnvfromConfigmap
+Name of the volume claim of the SQLite database
 */}}
-{{- define "casdoor.envFromConfigmap" -}}
-{{- range . -}}
-- name: {{ .name }}
-  valueFrom:
-    configMapKeyRef:
-      name: {{ .configmapName }}
-      key: {{ .key }}
-{{- end -}}
+{{- define "casdoor.claimName" -}}
+{{- .Values.persistence.existingClaim | default (printf "%s-data" (include "casdoor.fullname" .)) }}
 {{- end }}
-
-{{/*
-Create EnvfromSecret
-*/}}
-{{- define "casdoor.envFromSecret" -}}
-{{- range . -}}
-- name: {{ .name }}
-  valueFrom:
-    secretKeyRef:
-      name: {{ .secretName }}
-      key: {{ .key }}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Create Envfrom
-*/}}
-{{- define "casdoor.envFrom" -}}
-{{- range . -}}
-{{- if eq .type "configmap" -}}
-- configMapRef:
-    name: {{ .name }}
-{{ end }}
-{{- if eq .type "secret" -}}
-- secretRef:
-    name: {{ .name }}
-{{- end -}}
-{{- end -}}
-{{- end -}}
 
 {{/*
 Name of the Secret holding the init data

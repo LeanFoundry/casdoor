@@ -1,5 +1,5 @@
 import * as React from "react";
-import {useLocation} from "react-router-dom";
+import {useLocation, useNavigate} from "react-router-dom";
 import * as Setting from "@/lib/setting";
 import type {CasdoorResponse, EditMode} from "@/lib/crud";
 
@@ -40,9 +40,10 @@ export function useEditRecord<T extends Record<string, any>>({
   deps = [],
 }: UseEditRecordOptions<T>): UseEditRecordResult<T> {
   const location = useLocation();
+  const navigate = useNavigate();
   const state = (location.state ?? {}) as {mode?: EditMode; record?: T};
 
-  const [mode, setMode] = React.useState<EditMode>(
+  const [mode, setModeState] = React.useState<EditMode>(
     state.mode === "add" || state.mode === "view" ? state.mode : "edit",
   );
   const [record, setRecord] = React.useState<T | null>(() =>
@@ -65,6 +66,7 @@ export function useEditRecord<T extends Record<string, any>>({
     }
     let cancelled = false;
     setLoading(true);
+    setNotFound(false);
     fetchRef
       .current()
       .then((res) => {
@@ -85,13 +87,11 @@ export function useEditRecord<T extends Record<string, any>>({
           setRecord(null);
         } else {
           Setting.showMessage("error", res.msg ?? "");
-          setNotFound(true);
         }
       })
       .catch((e) => {
         if (!cancelled) {
           Setting.showMessage("error", e?.message ?? String(e));
-          setNotFound(true);
         }
       })
       .finally(() => {
@@ -104,6 +104,14 @@ export function useEditRecord<T extends Record<string, any>>({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nonce, ...deps]);
+
+  const setMode = (next: EditMode) => {
+    setModeState(next);
+    // the browser keeps the history state over a reload, which would show the "add" form again
+    if (next === "edit" && state.mode === "add") {
+      navigate(location, {replace: true, state: {...state, mode: undefined, record: undefined}});
+    }
+  };
 
   const updateField = React.useCallback((field: string, value: any) => {
     setRecord((prev) => (prev === null ? prev : ({...prev, [field]: value} as T)));

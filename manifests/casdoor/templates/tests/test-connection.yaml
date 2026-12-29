@@ -11,5 +11,5 @@ spec:
     - name: wget
       image: busybox
       command: ['wget']
-      args: ['{{ include "casdoor.fullname" . }}:{{ .Values.service.port }}']
+      args: ['-qO-', '{{ include "casdoor.fullname" . }}:{{ .Values.service.port }}{{ .Values.probe.path }}']
   restartPolicy: Never

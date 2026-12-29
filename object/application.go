@@ -87,10 +87,9 @@ type JwtItem struct {
 }
 
 type ScopeItem struct {
-	Name        string   `json:"name"`
-	DisplayName string   `json:"displayName"`
-	Description string   `json:"description"`
-	Tools       []string `json:"tools"` // MCP tools allowed by this scope
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description"`
 }
 
 type Application struct {
@@ -134,7 +133,6 @@ type Application struct {
 	EnableSamlAssertionSignature bool            `json:"enableSamlAssertionSignature"`
 	UseEmailAsSamlNameId         bool            `json:"useEmailAsSamlNameId"`
 	SamlNameIdTemplate           string          `xorm:"mediumtext" json:"samlNameIdTemplate"`
-	EnableWebAuthn               bool            `json:"enableWebAuthn"`
 	EnableLinkWithEmail          bool            `json:"enableLinkWithEmail"`
 	OrgChoiceMode                string          `json:"orgChoiceMode"`
 	SamlReplyUrl                 string          `xorm:"varchar(500)" json:"samlReplyUrl"`
@@ -201,9 +199,6 @@ type Application struct {
 	UpstreamHost string   `xorm:"varchar(100)" json:"upstreamHost"`
 	SslMode      string   `xorm:"varchar(100)" json:"sslMode"`
 	SslCert      string   `xorm:"varchar(100)" json:"sslCert"`
-
-	// FormFill signs users into legacy systems without SSO by filling their sign-in forms with the managed accounts
-	FormFill *FormFill `xorm:"json" json:"formFill"`
 
 	CertObj *Cert `xorm:"-"`
 
@@ -319,49 +314,6 @@ func getApplication(owner string, name string) (*Application, error) {
 	}
 }
 
-func GetApplicationByOrganizationAndName(organization string, name string) (*Application, error) {
-	if organization == "" || name == "" {
-		return nil, nil
-	}
-
-	realApplicationName, sharedOrg := util.GetSharedOrgFromApp(name)
-
-	application := Application{}
-	existed, err := ormer.Engine.Where("organization = ?", organization).And("name = ?", realApplicationName).Get(&application)
-	if err != nil {
-		return nil, err
-	}
-
-	if !existed {
-		return nil, nil
-	}
-
-	if application.IsShared && sharedOrg != "" {
-		application.Organization = sharedOrg
-	}
-
-	err = extendApplicationWithProviders(&application)
-	if err != nil {
-		return nil, err
-	}
-
-	err = extendApplicationWithOrg(&application)
-	if err != nil {
-		return nil, err
-	}
-
-	err = extendApplicationWithSigninMethods(&application)
-	if err != nil {
-		return nil, err
-	}
-	err = extendApplicationWithSigninItems(&application)
-	if err != nil {
-		return nil, err
-	}
-
-	return &application, nil
-}
-
 func GetApplicationByOrganizationName(organization string) (*Application, error) {
 	application := Application{}
 	existed, err := ormer.Engine.Where("organization=?", organization).Get(&application)
@@ -431,11 +383,7 @@ func GetApplicationByUserId(userId string) (application *Application, err error)
 func GetApplicationByClientId(clientId string) (*Application, error) {
 	application := Application{}
 
-	realClientId, sharedOrg := clientId, ""
-	// a URL client_id may contain "-org-" in its path
-	if !IsClientIdMetadataUrl(clientId) {
-		realClientId, sharedOrg = util.GetSharedOrgFromApp(clientId)
-	}
+	realClientId, sharedOrg := util.GetSharedOrgFromApp(clientId)
 
 	existed, err := ormer.Engine.Where("client_id=?", realClientId).Get(&application)
 	if err != nil {
@@ -508,20 +456,13 @@ func UpdateApplication(id string, application *Application, isGlobalAdmin bool, 
 		application.Name = name
 	}
 
-	if name != application.Name {
-		err = applicationChangeTrigger(name, application.Name)
-		if err != nil {
-			return false, err
-		}
-	}
-
 	applicationByClientId, err := GetApplicationByClientId(application.ClientId)
 	if err != nil {
 		return false, err
 	}
 
 	if oldApplication.ClientId != application.ClientId && applicationByClientId != nil {
-		return false, err
+		return false, fmt.Errorf(i18n.Translate(lang, "general:The client ID: %s is already used by another application"), application.ClientId)
 	}
 
 	if application.IsShared == true && application.Organization != "built-in" {
@@ -542,7 +483,25 @@ func UpdateApplication(id string, application *Application, isGlobalAdmin bool, 
 		providerItem.Provider = nil
 	}
 
-	session := ormer.Engine.ID(core.PK{owner, name}).Where("organization = ?", oldApplication.Organization)
+	// after every check, a refused update must not rename anything
+	if name != application.Name {
+		permissions, err := GetPermissions("")
+		if err != nil {
+			return false, err
+		}
+
+		err = applicationChangeTrigger(name, application.Name)
+		if err != nil {
+			return false, err
+		}
+
+		err = rewritePermissionPolicies(permissions, (*Permission).GetId)
+		if err != nil {
+			return false, err
+		}
+	}
+
+	session := ormer.Engine.ID(core.PK{owner, application.Name}).Where("organization = ?", oldApplication.Organization)
 	if len(columns) > 0 {
 		session = session.MustCols(columns...)
 	} else {
@@ -587,10 +546,9 @@ func AddApplication(application *Application, lang string) (bool, error) {
 		application.TokenFields = tokenFields
 	}
 	if application.ExpireInHours == 0 {
-		expireInHours, refreshExpireInHours, _ := getDcrTokenLifetimes(nil)
-		application.ExpireInHours = expireInHours
+		application.ExpireInHours = 168
 		if application.RefreshExpireInHours == 0 {
-			application.RefreshExpireInHours = refreshExpireInHours
+			application.RefreshExpireInHours = 720
 		}
 	}
 

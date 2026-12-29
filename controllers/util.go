@@ -73,7 +73,7 @@ func (c *ApiController) responseSigninError(err error, fallbackReason string) {
 		reason = signinErr.Reason
 	}
 	if reason != "" {
-		c.Ctx.Input.SetParam("recordDetail", reason)
+		c.Ctx.Input.SetParam("recordFailureReason", reason)
 	}
 	c.ResponseErrorWithCode(reason, err.Error())
 }
@@ -198,26 +198,28 @@ func (c *ApiController) checkCredentialedOrigin() bool {
 	return false
 }
 
-// requireSessionUserNameOf returns the name of the signed-in user, who must belong to
-// the organization, for a non-admin listing their own objects of it.
-func (c *ApiController) requireSessionUserNameOf(organization string) (string, bool) {
-	owner, name, err := util.GetOwnerAndNameFromIdWithError(c.GetSessionUsername())
-	if err != nil {
-		c.ResponseError(err.Error())
-		return "", false
-	}
-	if owner != organization {
-		c.ResponseError(c.T("auth:Unauthorized operation"))
-		return "", false
-	}
-	return name, true
-}
-
 // RequireAdmin ...
 func (c *ApiController) RequireAdmin() (string, bool) {
-	user, ok := c.RequireSignedInUser()
-	if !ok {
-		return "", false
+	var user *object.User
+	var ok bool
+	// an application credential has no user row, unless it names the user it acts as
+	userId := c.GetSessionUsername()
+	if object.IsAppUser(userId) && c.Ctx.Input.Query("userId") == "" {
+		appUser, err := object.GetAppUser(userId)
+		if err != nil {
+			c.ResponseError(err.Error())
+			return "", false
+		}
+		if appUser == nil {
+			c.ResponseError(c.T("auth:Unauthorized operation"))
+			return "", false
+		}
+		user = appUser
+	} else {
+		user, ok = c.RequireSignedInUser()
+		if !ok {
+			return "", false
+		}
 	}
 
 	if user.Owner == "built-in" {
@@ -449,15 +451,4 @@ func checkQuotaForUser() error {
 		return fmt.Errorf("user quota is exceeded")
 	}
 	return nil
-}
-
-func getInvalidSmsReceivers(smsForm SmsForm) []string {
-	var invalidReceivers []string
-	for _, receiver := range smsForm.Receivers {
-		// The receiver phone format: E164 like +8613854673829 +441932567890
-		if !util.IsPhoneValid(receiver, "") {
-			invalidReceivers = append(invalidReceivers, receiver)
-		}
-	}
-	return invalidReceivers
 }

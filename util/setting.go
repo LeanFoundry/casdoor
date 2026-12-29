@@ -13,15 +13,3 @@
 // limitations under the License.
 
 package util
-
-import "os"
-
-func GetUploadXlsxPath(fileId string) string {
-	file, err := os.CreateTemp("", fileId)
-	if err != nil {
-		panic(err)
-	}
-	defer file.Close()
-
-	return file.Name()
-}

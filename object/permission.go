@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/util"
 	"github.com/xorm-io/core"
 )
@@ -176,6 +175,13 @@ func UpdatePermission(id string, permission *Permission) (bool, error) {
 		return false, err
 	}
 
+	if permission.Adapter != oldPermission.Adapter {
+		err = checkPermissionAdapter(permission)
+		if err != nil {
+			return false, err
+		}
+	}
+
 	affected, err := ormer.Engine.ID(core.PK{owner, name}).AllCols().Update(permission)
 	if err != nil {
 		return false, err
@@ -210,8 +216,9 @@ func UpdatePermissions(permissions []*Permission) (bool, error) {
 	}
 
 	oldPermissions := make([]*Permission, 0, len(permissions))
-	newPermissions := make([]*Permission, 0, len(permissions))
+	validPermissions := make([]*Permission, 0, len(permissions))
 
+	// all items are validated before the first one is saved
 	for _, permission := range permissions {
 		err := checkPermissionValid(permission)
 		if err != nil {
@@ -232,22 +239,49 @@ func UpdatePermissions(permissions []*Permission) (bool, error) {
 			return false, err
 		}
 
-		affected, err := ormer.Engine.ID(core.PK{owner, name}).AllCols().Update(permission)
+		if permission.Adapter != oldPermission.Adapter {
+			err = checkPermissionAdapter(permission)
+			if err != nil {
+				return false, err
+			}
+		}
+
+		oldPermissions = append(oldPermissions, oldPermission)
+		validPermissions = append(validPermissions, permission)
+	}
+
+	session := ormer.Engine.NewSession()
+	defer session.Close()
+
+	err := session.Begin()
+	if err != nil {
+		return false, err
+	}
+
+	newPermissions := make([]*Permission, 0, len(validPermissions))
+	savedOldPermissions := make([]*Permission, 0, len(validPermissions))
+	for i, permission := range validPermissions {
+		affected, err := session.ID(core.PK{permission.Owner, permission.Name}).AllCols().Update(permission)
 		if err != nil {
 			return false, err
 		}
 
 		if affected != 0 {
-			oldPermissions = append(oldPermissions, oldPermission)
+			savedOldPermissions = append(savedOldPermissions, oldPermissions[i])
 			newPermissions = append(newPermissions, permission)
 		}
+	}
+
+	err = session.Commit()
+	if err != nil {
+		return false, err
 	}
 
 	if len(newPermissions) == 0 {
 		return false, nil
 	}
 
-	err := updatePermissionsPolicies(oldPermissions, newPermissions)
+	err = updatePermissionsPolicies(savedOldPermissions, newPermissions)
 	if err != nil {
 		return false, err
 	}
@@ -260,6 +294,11 @@ func UpdatePermissions(permissions []*Permission) (bool, error) {
 // permission before the built-in model exists.
 func AddPermissionWithCheck(permission *Permission) (bool, error) {
 	err := checkPermissionModel(permission)
+	if err != nil {
+		return false, err
+	}
+
+	err = checkPermissionAdapter(permission)
 	if err != nil {
 		return false, err
 	}
@@ -288,61 +327,6 @@ func AddPermission(permission *Permission) (bool, error) {
 	return affected != 0, nil
 }
 
-func AddPermissions(permissions []*Permission) (bool, error) {
-	if len(permissions) == 0 {
-		return false, nil
-	}
-
-	affected, err := ormer.Engine.Insert(permissions)
-	if err != nil {
-		if !strings.Contains(err.Error(), "Duplicate entry") {
-			return false, err
-		}
-	}
-
-	for _, permission := range permissions {
-		// add using for loop
-		if affected != 0 {
-			err = addPolicies(permission)
-			if err != nil {
-				return false, err
-			}
-		}
-	}
-	return affected != 0, nil
-}
-
-func AddPermissionsInBatch(permissions []*Permission) (bool, error) {
-	batchSize := conf.GetConfigBatchSize()
-
-	if len(permissions) == 0 {
-		return false, nil
-	}
-
-	affected := false
-	for i := 0; i < len(permissions); i += batchSize {
-		start := i
-		end := i + batchSize
-		if end > len(permissions) {
-			end = len(permissions)
-		}
-
-		tmp := permissions[start:end]
-		fmt.Printf("The syncer adds permissions: [%d - %d]\n", start, end)
-
-		b, err := AddPermissions(tmp)
-		if err != nil {
-			return false, err
-		}
-
-		if b {
-			affected = true
-		}
-	}
-
-	return affected, nil
-}
-
 func deletePermission(permission *Permission) (bool, error) {
 	affected, err := ormer.Engine.ID(core.PK{permission.Owner, permission.Name}).Delete(&Permission{})
 	if err != nil {
@@ -353,13 +337,19 @@ func deletePermission(permission *Permission) (bool, error) {
 }
 
 func DeletePermission(permission *Permission) (bool, error) {
-	affected, err := deletePermission(permission)
+	// the request body may not describe the stored permission, whose rules have to go
+	oldPermission, err := getPermission(permission.Owner, permission.Name)
+	if err != nil || oldPermission == nil {
+		return false, err
+	}
+
+	affected, err := deletePermission(oldPermission)
 	if err != nil {
 		return false, err
 	}
 
 	if affected {
-		err = removePolicies(permission)
+		err = removePolicies(oldPermission)
 		if err != nil {
 			return false, err
 		}
@@ -586,6 +576,21 @@ func (p *Permission) GetModelAndAdapter() string {
 	return util.GetId(p.Model, p.Adapter)
 }
 
+func (p *Permission) isActive() bool {
+	return p.IsEnabled && p.State != "Pending"
+}
+
+// coversAction tells whether a rule of the permission can be about the action. Casbin answers false to a
+// request for another action too, which must not count as a denial. Patterns are left to the model.
+func (p *Permission) coversAction(action string) bool {
+	for _, item := range p.Actions {
+		if strings.EqualFold(item, action) || strings.ContainsAny(item, "*|([") {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Permission) isUserHit(name string) bool {
 	targetOrg, targetName, err := util.GetOwnerAndNameFromIdWithError(name)
 	if err != nil {
@@ -633,7 +638,7 @@ func (p *Permission) isRoleHit(userId string) bool {
 
 	for _, role := range p.Roles {
 		if role == "*" {
-			return true
+			return len(targetRoles) > 0
 		}
 
 		for _, targetRole := range targetRoles {

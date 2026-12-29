@@ -66,7 +66,11 @@ func parseForwardedIp(value string) string {
 	if host, _, err := net.SplitHostPort(value); err == nil {
 		value = host
 	}
-	return strings.Trim(value, "[]")
+	value = strings.Trim(value, "[]")
+	if net.ParseIP(value) == nil {
+		return ""
+	}
+	return value
 }
 
 func getForwardedClientIp(r *http.Request) string {
@@ -98,4 +102,14 @@ func GetClientIpFromRequest(r *http.Request) string {
 		return clientIp
 	}
 	return remoteIp
+}
+
+// GetClientNetwork returns the client's IPv4 address or its IPv6 /64, as one client owns that whole range
+func GetClientNetwork(r *http.Request) string {
+	clientIp := GetClientIpFromRequest(r)
+	ip := net.ParseIP(clientIp)
+	if ip == nil || ip.To4() != nil {
+		return clientIp
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String()
 }

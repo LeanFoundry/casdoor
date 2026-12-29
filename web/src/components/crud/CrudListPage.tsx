@@ -10,10 +10,8 @@ import {DataTable} from "@/components/crud/DataTable";
 import {PageHeader} from "@/components/crud/PageHeader";
 import {RowActions} from "@/components/crud/RowActions";
 import type {ColumnDef, CasdoorListResponse, RowAction, TableQuery} from "@/components/crud/types";
-import {useFormItems} from "@/hooks/use-form-items";
 import {useTableData} from "@/hooks/use-table-data";
 import {submitAdd, submitDelete, submitDeleteMany} from "@/lib/crud";
-import * as Setting from "@/lib/setting";
 
 export interface CrudListPageProps<T extends Record<string, any>> {
   title: React.ReactNode;
@@ -43,17 +41,6 @@ export interface CrudListPageProps<T extends Record<string, any>> {
    * `refresh` re-fetches the current page.
    */
   rowActions?: (record: T, index: number, ctx: {refresh: () => void}) => (RowAction | null | false | undefined)[];
-  /**
-   * Name of the Form that customizes this list ("users", "applications", ...).
-   * When the organization saved one, it decides which columns show and in which
-   * order — see /forms.
-   */
-  formType?: string;
-  /**
-   * Renders the list with these items instead of the saved Form's, which is how
-   * the form editor previews the columns it is editing.
-   */
-  formItems?: any[];
   /** set to false for read-only lists such as Sessions or Records */
   showActionColumn?: boolean;
   /**
@@ -91,8 +78,6 @@ export function CrudListPage<T extends Record<string, any>>({
   rowKey,
   initialQuery,
   rowActions,
-  formType,
-  formItems: formItemsProp,
   showActionColumn = true,
   actionColumnWidth = 180,
   readOnly = false,
@@ -155,9 +140,6 @@ export function CrudListPage<T extends Record<string, any>>({
     });
   };
 
-  const savedFormItems = useFormItems(formItemsProp ? undefined : formType);
-  const formItems = formItemsProp ?? savedFormItems;
-
   const deleteAction = (record: T): RowAction => {
     const blockedReason = deleteDisabled?.(record);
     return {
@@ -172,12 +154,11 @@ export function CrudListPage<T extends Record<string, any>>({
   };
 
   const allColumns = React.useMemo<ColumnDef<T>[]>(() => {
-    const visibleColumns = Setting.filterTableColumns(columns, formItems) as ColumnDef<T>[];
     if (!showActionColumn) {
-      return visibleColumns;
+      return columns;
     }
     return [
-      ...visibleColumns,
+      ...columns,
       {
         key: "op",
         dataIndex: "op",
@@ -204,7 +185,7 @@ export function CrudListPage<T extends Record<string, any>>({
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [columns, formItems, editUrl, remove, rowActions, showActionColumn, readOnly, deleteDisabled, rows, query.page, refresh]);
+  }, [columns, editUrl, remove, rowActions, showActionColumn, readOnly, deleteDisabled, rows, query.page, refresh]);
 
   const deleteSelected = async() => {
     const records = (rows ?? []).filter((row, index) => selected.has(keyOf(row, index)) && !deleteDisabled?.(row));

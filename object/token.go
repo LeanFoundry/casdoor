@@ -48,9 +48,9 @@ type Token struct {
 	CodeChallenge    string `xorm:"varchar(100)" json:"codeChallenge"`
 	CodeIsUsed       bool   `json:"codeIsUsed"`
 	CodeExpireIn     int64  `json:"codeExpireIn"`
-	Resource         string `xorm:"varchar(255)" json:"resource"`           // RFC 8707 Resource Indicator
-	DPoPJkt          string `xorm:"varchar(255) 'dpop_jkt'" json:"dPoPJkt"` // RFC 9449 DPoP JWK thumbprint binding
-	SessionId        string `xorm:"varchar(100) index" json:"sessionId"`    // the Beego session id that minted the token
+	Resource         string `xorm:"varchar(255)" json:"resource"`        // RFC 8707 Resource Indicator
+	SessionId        string `xorm:"varchar(100) index" json:"sessionId"` // the Beego session id that minted the token
+	RedirectUri      string `xorm:"mediumtext" json:"redirectUri"`       // of the authorization request of the code
 }
 
 func GetTokenCount(owner, organization, field, value string) (int64, error) {
@@ -273,6 +273,31 @@ func DeleteToken(token *Token) (bool, error) {
 	return affected != 0, nil
 }
 
+// rotateToken replaces the old token by the new one, false if another request has already used the old one
+func rotateToken(oldToken *Token, newToken *Token) (bool, error) {
+	newToken.popularHashes()
+
+	session := ormer.Engine.NewSession()
+	defer session.Close()
+
+	err := session.Begin()
+	if err != nil {
+		return false, err
+	}
+
+	affected, err := session.ID(core.PK{oldToken.Owner, oldToken.Name}).Delete(&Token{})
+	if err != nil || affected == 0 {
+		return false, err
+	}
+
+	_, err = session.Insert(newToken)
+	if err != nil {
+		return false, err
+	}
+
+	return true, session.Commit()
+}
+
 func GetActiveTokensByUser(organization, username string) ([]*Token, error) {
 	tokens := []*Token{}
 	err := ormer.Engine.Where(fmt.Sprintf("organization = ? and %s = ? and expires_in > 0", quoteColumn("user")), organization, username).Find(&tokens)
@@ -307,38 +332,4 @@ func ExpireTokensBySessionIds(owner string, username string, sessionIds []string
 	}
 
 	return affected != 0, nil
-}
-
-func ExpireTokensByApplicationAndSessionIds(owner string, username string, application string, sessionIds []string) (bool, error) {
-	if len(sessionIds) == 0 {
-		return false, nil
-	}
-
-	affected, err := ormer.Engine.In("session_id", sessionIds).Where(fmt.Sprintf("organization = ? and %s = ? and application = ? and expires_in > 0", quoteColumn("user")), owner, username, application).Cols("expires_in").Update(&Token{ExpiresIn: 0})
-	if err != nil {
-		return false, err
-	}
-
-	return affected != 0, nil
-}
-
-// ExpireTokenByUserAndApplication expires the user's tokens in one application, "owner" is the organization of the user
-func ExpireTokenByUserAndApplication(owner string, username string, application string) (bool, error) {
-	affected, err := ormer.Engine.Where(fmt.Sprintf("organization = ? and %s = ? and application = ? and expires_in > 0", quoteColumn("user")), owner, username, application).Cols("expires_in").Update(&Token{ExpiresIn: 0})
-	if err != nil {
-		return false, err
-	}
-
-	return affected != 0, nil
-}
-
-func ExpireTokensByApplication(owner string, application string) error {
-	_, err := ormer.Engine.Where("owner = ? and application = ? and expires_in > 0", owner, application).Cols("expires_in").Update(&Token{ExpiresIn: 0})
-	return err
-}
-
-// updateTokenDPoP updates the token_type and dpop_jkt columns for DPoP binding (RFC 9449).
-func updateTokenDPoP(token *Token) error {
-	_, err := ormer.Engine.ID(core.PK{token.Owner, token.Name}).Cols("token_type", "dpop_jkt").Update(token)
-	return err
 }

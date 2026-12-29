@@ -68,7 +68,7 @@ export default function UpdatePasswordPage() {
   // password from an account that has none or from a local admin
   const organization = account.organization ?? application?.organizationObj;
   const passwordOptions: string[] = organization?.passwordOptions ?? [];
-  const needOldPassword = (account.password !== "" || account.ldap !== "") && !Setting.isLocalAdminUser(account);
+  const needOldPassword = account.password !== "" && !Setting.isLocalAdminUser(account);
 
   const submit = () => {
     if (password === "" || confirm === "") {
@@ -121,6 +121,7 @@ export default function UpdatePasswordPage() {
         // authorization with it instead of asking to pick the account again
         Setting.goToLink(signinUrl ? `${signinUrl}${signinUrl.includes("?") ? "&" : "?"}silentSignin=1` : "/");
       })
+      .catch((error) => Setting.showMessage("error", `${i18next.t("general:Failed to connect to server")}: ${error}`))
       .finally(() => setLoading(false));
   };
 

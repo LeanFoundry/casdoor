@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploying Casdoor</title>
+<style>
+:root { --bg:#fbfbfa; --fg:#1d1f21; --muted:#5f6670; --line:#e2e4e8; --card:#fff; --accent:#2f6feb; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; --code:#f2f3f5; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1115; --fg:#e6e8eb; --muted:#9aa3ad; --line:#2a2f37; --card:#161a20; --accent:#6ea0ff; --ok:#4ac26b; --warn:#d4a72c; --bad:#ff6b6b; --code:#1d2229; } }
+:root[data-theme="dark"] { --bg:#0f1115; --fg:#e6e8eb; --muted:#9aa3ad; --line:#2a2f37; --card:#161a20; --accent:#6ea0ff; --ok:#4ac26b; --warn:#d4a72c; --bad:#ff6b6b; --code:#1d2229; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:900px; margin:0 auto; padding:32px 16px 64px; }
+h1 { font-size:28px; margin:0 0 4px; }
+h2 { font-size:19px; margin:36px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+h3 { font-size:15px; margin:20px 0 6px; }
+p.sub { color:var(--muted); margin:0 0 20px; }
+code, pre { font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:var(--code); border-radius:4px; }
+code { padding:1px 5px; overflow-wrap:anywhere; }
+pre { padding:12px 14px; overflow-x:auto; }
+table { width:100%; border-collapse:collapse; margin:8px 0; font-size:14px; }
+th, td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-weight:600; }
+.wrap { overflow-x:auto; }
+td:first-child code, td:last-child code { white-space:nowrap; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:12px 0; }
+.ask { border-left:4px solid var(--warn); }
+.ok { color:var(--ok); font-weight:600; } .warn { color:var(--warn); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+.tag { display:inline-block; font-size:12px; font-weight:600; padding:0 6px; border-radius:4px; border:1px solid var(--line); color:var(--muted); }
+ul, ol { padding-left:22px; } li { margin:3px 0; }
+a { color:var(--accent); }
+h2[id], h3[id] { scroll-margin-top:16px; }
+/* collapsible left nav: open by default from 1200px, closed below; the checkbox flips the default */
+.navt { position:absolute; opacity:0; pointer-events:none; }
+.navbtn { position:fixed; top:12px; left:12px; z-index:30; width:36px; height:36px; display:grid; place-items:center; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer; font-size:18px; line-height:1; }
+.navbtn:hover { border-color:var(--accent); }
+.navt:focus-visible + .navbtn { outline:2px solid var(--accent); outline-offset:2px; }
+nav.toc { position:fixed; top:0; bottom:0; left:0; z-index:20; width:250px; overflow-y:auto; padding:60px 10px 24px 14px; background:var(--card); border-right:1px solid var(--line); font-size:14px; transition:transform .2s ease; }
+nav.toc b { display:block; padding:0 8px 6px; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+nav.toc a { display:block; padding:3px 8px; border-radius:4px; color:var(--fg); text-decoration:none; }
+nav.toc a:hover { background:var(--code); }
+nav.toc a.sub { padding-left:22px; color:var(--muted); font-size:13px; }
+@media (min-width:1200px) {
+  .navt:checked ~ nav.toc { transform:translateX(-100%); }
+  .navt:not(:checked) ~ main { margin-left:max(266px, calc((100vw - 900px) / 2)); }
+}
+@media (max-width:1199px) {
+  main { padding-top:60px; }
+  nav.toc { transform:translateX(-100%); box-shadow:0 0 24px rgba(0,0,0,.25); }
+  .navt:checked ~ nav.toc { transform:none; }
+}
+@media (prefers-reduced-motion: reduce) { nav.toc { transition:none; } }
+td.n, th.n { text-align:right; white-space:nowrap; }
+nav.toc .pages { margin:0 0 14px; padding-bottom:10px; border-bottom:1px solid var(--line); }
+nav.toc .pages a.cur { font-weight:600; background:var(--code); }
+ol.steps > li { margin:6px 0; }
+</style>
+</head>
+<body>
+<input type="checkbox" id="navt" class="navt" aria-label="Show or hide contents">
+<label for="navt" class="navbtn" title="Contents" aria-hidden="true">&#9776;</label>
+<nav class="toc" aria-label="Contents">
+<b>Pages</b>
+<div class="pages">
+<a class="cur" aria-current="page" href="deploy.html">Deploy</a>
+<a href="postgres.html">Minimal Postgres</a>
+<a href="resource-comparison.html">Zitadel vs Casdoor</a>
+</div>
+<b>Contents</b>
+<a href="#prereq">Before you start</a>
+<a href="#build">1. Clone and build</a>
+<a href="#db">2. Database</a>
+<a href="#deploy">3. Deploy</a>
+<a class="sub" href="#files">Local File System storage</a>
+<a href="#admin">4. Admin</a>
+<a href="#org">5. Organisation and application</a>
+<a href="#google-client">6. Google OAuth client</a>
+<a class="sub" href="#workspace">Google Workspace accounts</a>
+<a href="#google-casdoor">7. Google provider in Casdoor</a>
+<a href="#link">8. Link the admin to Google</a>
+<a href="#check">9. Check</a>
+<a href="#apps">10. Connect an app</a>
+<a href="#day2">Day 2</a>
+<a class="sub" href="#old-mfa">Upgrading: SMS, push or RADIUS MFA</a>
+<a href="#verified">What this guide rests on</a>
+</nav>
+<script>
+// narrow screens: close the overlay nav after following a link
+document.querySelectorAll('nav.toc a').forEach(a => a.addEventListener('click', () => {
+  if (matchMedia('(max-width:1199px)').matches) document.getElementById('navt').checked = false;
+}));
+</script>
+<main>
+<h1>Deploying Casdoor</h1>
+<p class="sub">From a clone of this repo to Google sign-in on a tiny-k8s KubeSolo node · branch <code>main</code> (Casdoor v4.27.1 + the canonical-email patch and the community-only console) · 2026-11-11</p>
+
+<div class="card"><b>Result.</b> Casdoor at <code>https://&lt;host&gt;</code> with a TOTP-protected admin, one organisation for people, and Google sign-in that creates or binds the local account <code>&lt;local part&gt;@&lt;canonical domain&gt;</code>. Apps then sign in through Casdoor with OIDC.</div>
+
+<h2 id="prereq">Before you start</h2>
+<div class="wrap"><table>
+<tr><th>Need</th><th>Why</th></tr>
+<tr><td>A running tiny-k8s stack (KubeSolo node, Traefik, the <code>platform</code> Postgres); see <code>docs/tiny-k8s.html</code> in the tiny-k8s repo, checked out below as <code>$TINY</code></td><td>Casdoor runs as one pod there and keeps its data in the platform Postgres; the Ingress makes <code>&lt;host&gt;</code> public</td></tr>
+<tr><td><code>kubectl</code> pointing at that node; Docker on the same host</td><td>deploy; build the image</td></tr>
+<tr><td>Read access to the repository</td><td>clone</td></tr>
+<tr><td>Any Google account</td><td>creates the OAuth client in the Google Cloud Console</td></tr>
+</table></div>
+
+<h2 id="build">1. Clone and build</h2>
+<pre>git clone --single-branch -b main \
+  https://github.com/LeanFoundry/casdoor.git
+cd casdoor
+KIRI_NODE=$TINY/stack/kiri-node/kiri-node tiny/build.sh</pre>
+<p>The script builds the server and <code>web/</code> in Docker as <code>localhost/casdoor:v4.27.1-tiny</code> and loads it into the node (with <code>kubesoloctl load</code> instead when the node is stock KubeSolo). The manifest uses <code>imagePullPolicy: Never</code>, so the image has to be loaded; there is no registry.</p>
+
+<h2 id="db">2. Database</h2>
+<pre>kubectl create namespace casdoor
+$TINY/stack/platform/pg-newdb casdoor casdoor</pre>
+<p>Creates role and database <code>casdoor</code> (no superuser rights, other roles can't connect, <code>CONNECTION LIMIT 15</code>) and the Secret <code>casdoor/pg-casdoor</code> the pod reads its password from. Casdoor creates its tables at first start.</p>
+<p>Without the tiny-k8s platform Postgres: run the minimal Postgres with PgBouncer from <code>tiny/postgres/</code>, pass its address as <code>PG_HOST</code> to <code>pg-newdb</code> and <code>apply</code>, and PgBouncer's port as <code>PG_PORT=6432</code> to <code>apply</code> (<a href="postgres.html#casdoor">postgres.html</a>).</p>
+
+<h2 id="deploy">3. Deploy</h2>
+<pre>CASDOOR_HOST=idp.example.com tiny/k8s/apply</pre>
+<div class="wrap"><table>
+<tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
+<tr><td><code>CASDOOR_HOST</code></td><td>required</td><td>public host: the Ingress host, Casdoor's <code>origin</code> and the OIDC issuer <code>https://&lt;host&gt;</code>. On tiny-k8s every Ingress host under the stack's domain is public through the tunnel at once</td></tr>
+<tr><td><code>CANONICAL_DOMAIN</code></td><td><code>CASDOOR_HOST</code></td><td>Google <code>b@gmail.com</code> signs in as <code>b@&lt;canonical domain&gt;</code>. Nothing is ever mailed there. This and <code>WORKSPACE_DOMAINS</code> apply to organisations without their own domain (<a href="#org">step 5</a>)</td></tr>
+<tr><td><code>WORKSPACE_DOMAINS</code></td><td>empty</td><td>Google Workspace domains, comma-separated; their accounts must carry Google's <code>hd</code> claim</td></tr>
+<tr><td><code>TRUSTED_PROXIES</code></td><td>empty</td><td>addresses or CIDRs of the ingress, comma-separated; only they may set <code>X-Forwarded-For</code>. While empty, every private address is trusted, so any pod or local host that reaches Casdoor can fake the client IP of the IP whitelist and the audit log</td></tr>
+<tr><td><code>PG_HOST</code>, <code>PG_PORT</code></td><td>tiny-k8s platform Postgres, 5432</td><td>the database as pods reach it; <code>tiny/postgres</code>'s PgBouncer: 6432</td></tr>
+<tr><td><code>SECRETS_DIR</code></td><td><code>tiny/k8s/secrets</code> (git-ignored)</td><td><code>admin-password</code>, generated (mode 600) when missing</td></tr>
+</table></div>
+<p>When <code>CANONICAL_DOMAIN</code>, <code>WORKSPACE_DOMAINS</code>, <code>TRUSTED_PROXIES</code>, <code>PG_HOST</code> or <code>PG_PORT</code> is unset, a later run keeps the value of the running Deployment; set it to an empty string to go back to the default.</p>
+<p>Check:</p>
+<pre>curl -fsS https://idp.example.com/api/health
+curl -fsS https://idp.example.com/.well-known/openid-configuration | grep -o '"issuer":"[^"]*"'</pre>
+<p>The pod runs with a read-only root. <code>admin-password</code> is applied only when Casdoor creates its data the first time; changing the file later changes nothing.</p>
+
+<h3 id="files">Local File System storage</h3>
+<p>A storage provider of type <i>Local File System</i> writes to <code>/files</code>, so uploads fail until a persistent volume is mounted there (an <code>emptyDir</code> would lose them at every restart). Before adding the provider, add to <code>tiny/k8s/casdoor.yaml</code> and re-run <code>tiny/k8s/apply</code>. Deleting the namespace deletes the claim and the uploads with it under the default reclaim policy:</p>
+<pre># under the container's volumeMounts:
+            - { name: files, mountPath: /files }
+# under volumes:
+        - { name: files, persistentVolumeClaim: { claimName: casdoor-files } }
+# at the end of the file (uses the cluster's default StorageClass):
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: casdoor-files, namespace: casdoor }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }</pre>
+
+<h2 id="admin">4. Admin</h2>
+<ol class="steps">
+<li>Open <code>https://&lt;host&gt;/login</code>, user <code>admin</code>, password from <code>tiny/k8s/secrets/admin-password</code>.</li>
+<li><b>TOTP for the admin.</b> Organizations &rarr; <code>built-in</code> &rarr; MFA items &rarr; add <i>App</i>, rule <i>Required</i> &rarr; Save. The next sign-in asks for the authenticator setup; keep the recovery code.</li>
+<li><b>Database pool.</b> Global Settings: <i>Max open connections</i> 10, <i>Max idle connections</i> 10, <i>Connection max lifetime</i> 3600 &rarr; Save. Without a cap the dashboard's ~20 parallel queries open a connection each and hit the role's limit of 15 (<code>too many connections for role "casdoor"</code>); Casdoor's two policy enforcers hold 2 more, so the peak is 12. Not needed through <code>tiny/postgres</code>'s PgBouncer, which holds at most 5 server connections (<a href="postgres.html#pgbouncer">postgres.html</a>).</li>
+</ol>
+<p>Every user of <code>built-in</code> is a global admin. People get their own organisation (next step), never accounts in <code>built-in</code>.</p>
+
+<h2 id="org">5. Organisation and application</h2>
+<p>Organizations &rarr; Add, e.g. <code>team</code>:</p>
+<ul>
+<li><i>Account items</i>: <i>Email</i> modify rule <i>Admin</i>; <i>Multi-factor authentication</i>, <i>MFA items</i>, <i>MFA accounts</i> view and modify <i>Admin</i>. Users then can't change the canonical email or turn on email MFA, which could never be delivered.</li>
+<li><i>MFA items</i>: none.</li>
+<li><i>Canonical email domain</i> and <i>Workspace domains</i>: leave empty to use the server-wide <code>CANONICAL_DOMAIN</code> and <code>WORKSPACE_DOMAINS</code>. A canonical domain here replaces both for this organisation, so list its Workspace domains here too.</li>
+</ul>
+<p>Applications &rarr; Add, organisation <code>team</code>, e.g. <code>team-login</code>; then set it as the organisation's <i>Default application</i>, which makes <code>https://&lt;host&gt;/login/team</code> work. Every application of the organisation, including the ones in <a href="#apps">step 10</a>, gets:</p>
+<div class="wrap"><table>
+<tr><th>Field</th><th>Value</th><th>Why</th></tr>
+<tr><td><i>Signin methods</i></td><td><i>Password</i> only</td><td>no <i>Verification code</i> or magic link: nothing can be sent to the canonical address</td></tr>
+<tr><td><i>Enable signup</i> / <i>Disable self signup</i></td><td>on / on</td><td>accounts come only from Google; the sign-up page stays closed</td></tr>
+<tr><td><i>Token format</i></td><td><code>JWT-Standard</code></td><td>the default <code>JWT</code> puts the whole user record in the tokens (89 claims, 4.3 KB), including the Gmail address and last sign-in IP</td></tr>
+<tr><td><i>Token expire</i></td><td>1 (hour)</td><td>default 168</td></tr>
+<tr><td>Email and SMS providers</td><td>none</td><td>Casdoor then can't send any verification code</td></tr>
+</table></div>
+
+<h2 id="google-client">6. Google OAuth client</h2>
+<p>In the Google Cloud Console, about 10 minutes. Since 2025 these screens are under <b>Google Auth Platform</b>; if a label differs, the steps are the same.</p>
+<ol class="steps">
+<li><a href="https://console.cloud.google.com/">console.cloud.google.com</a> &rarr; project picker &rarr; <b>New project</b> &rarr; Create, then select it.</li>
+<li><b>Google Auth Platform</b> (or <i>APIs &amp; Services &rarr; OAuth consent screen</i>) &rarr; <b>Get started</b>: app name, support email, Audience <b>External</b>, contact email &rarr; Create.</li>
+<li><b>Audience</b>: keep publishing status <b>Testing</b> and add every Google account that will sign in under <b>Test users</b> (up to 100). Only listed users can sign in, and Google reviews nothing.</li>
+<li><b>Data Access</b> &rarr; Add or remove scopes: <code>openid</code>, <code>.../auth/userinfo.email</code>, <code>.../auth/userinfo.profile</code> &rarr; Update &rarr; Save. All three are non-sensitive.</li>
+<li><b>Clients</b> &rarr; <b>Create client</b>: type <b>Web application</b>, authorized redirect URI <code>https://&lt;host&gt;/callback</code>, no JavaScript origins &rarr; Create.</li>
+<li>Copy the <b>Client ID</b> and <b>Client secret</b>. Google shows the secret in full only now; a lost one is replaced by adding a new secret to the client.</li>
+</ol>
+<h3 id="workspace">Google Workspace accounts</h3>
+<ul>
+<li>They use the same client. Audience must stay <b>External</b>: <i>Internal</i> admits only the Workspace that owns the Cloud project.</li>
+<li>For use beyond the test-user list, publish the app to <i>Production</i>; with only these three scopes Google needs no verification. In <i>Production</i> every account of a whitelisted domain can sign in, so the whitelist in step 7 becomes the only gate.</li>
+<li>A Workspace admin can block unconfigured third-party apps (Admin console &rarr; Security &rarr; API controls) and then has to trust the client ID.</li>
+<li>List the domain in <code>WORKSPACE_DOMAINS</code> and re-run <code>tiny/k8s/apply</code>: a consumer Google account registered on a company address has no <code>hd</code> claim and is refused.</li>
+</ul>
+
+<h2 id="google-casdoor">7. Google provider in Casdoor</h2>
+<p>An <i>Azure AD</i> (Entra ID) provider also signs users in to canonical accounts; it is pinned to one tenant, refuses guests and needs no <code>hd</code> claim.</p>
+<p>Providers &rarr; Add: <i>Category</i> <code>OAuth</code>, <i>Type</i> <code>Google</code>, the <i>Client ID</i> and <i>Client secret</i>, and the domain whitelist as <i>Email regex</i>:</p>
+<pre>(?i)^[^@]+@(gmail\.com)$            # add a domain as  (gmail\.com|acme\.com)</pre>
+<p>The regex is checked before any user lookup; a mismatch fails with "Email is invalid". It allows whole domains: to admit single people only, list full addresses in it, or keep the client in <i>Testing</i> and use the test-user list. A Google provider without an Email regex is refused for canonical accounts.</p>
+<p>A login form hosted on another site can't post to <code>/api/login</code> or <code>/api/signup</code>: browser requests from an untrusted origin are refused.</p>
+<p>Then add the provider to the applications (tab <i>Providers</i>, add a row, pick the provider):</p>
+<div class="wrap"><table>
+<tr><th>Application</th><th><i>Can signup</i></th><th><i>Can signin</i></th><th><i>Can unlink</i></th><th><i>Prompted</i></th><th><i>Binding rule</i></th></tr>
+<tr><td><code>team</code> applications</td><td>on</td><td>on</td><td>off</td><td>off</td><td><code>Email</code> only</td></tr>
+<tr><td><code>app-built-in</code> (the admin's <code>/login</code>)</td><td><b>off</b></td><td>on</td><td>on</td><td>off</td><td><b>empty</b> (clear the preset <code>Email</code>, <code>Phone</code>)</td></tr>
+</table></div>
+<p>In <code>team</code>, a Google sign-in binds the existing user with the canonical email or creates it, verified, with no form after Google and no MFA. On <code>app-built-in</code> a new account would be a global admin, so Google may only sign in accounts already linked; any other Google account is refused.</p>
+
+<h2 id="link">8. Link the admin to Google</h2>
+<p>Signed in as <code>admin</code>: avatar &rarr; <i>My Account</i> &rarr; <i>3rd-party logins</i> &rarr; Google &rarr; Link, and sign in with the admin's Google account (whitelisted, and a test user while in <i>Testing</i>). From then on <code>/login</code> &rarr; <i>Sign in with Google</i> works for the admin, still followed by TOTP.</p>
+
+<h2 id="check">9. Check</h2>
+<ol class="steps">
+<li>In a private window open <code>https://&lt;host&gt;/login/team</code> &rarr; <i>Sign in with Google</i> with a whitelisted test user <code>b@gmail.com</code>.</li>
+<li>As admin, Users: <code>team/b</code> with email <code>b@&lt;canonical domain&gt;</code>, verified; the Gmail address is kept in its properties (<code>oauth_Google_extra</code>).</li>
+<li>A second sign-in finds the same user by Google's account ID, so a later change of the Gmail address doesn't move the account. A user already linked to one Google account is never re-linked to another.</li>
+</ol>
+<p>Ready: people sign in at <code>https://&lt;host&gt;/login/team</code>, the admin at <code>https://&lt;host&gt;/login</code>.</p>
+
+<h2 id="apps">10. Connect an app</h2>
+<p>Applications &rarr; Add in organisation <code>team</code>, with the <a href="#org">settings of step 5</a> and the Google row of step 7, plus the app's <i>Redirect URLs</i>. The app needs the issuer <code>https://&lt;host&gt;</code> (discovery at <code>/.well-known/openid-configuration</code>, userinfo <code>/api/userinfo</code>, logout <code>/api/logout</code>) and the application's client ID and secret. A CLI uses a public client with PKCE; loopback redirects match on any port.</p>
+<ul>
+<li><b>Signing keys:</b> <code>/.well-known/jwks</code> holds only the certs owned by <code>admin</code>. An app whose cert belongs to an organisation uses <code>/.well-known/&lt;application&gt;/openid-configuration</code> or, if the organisation has its own issuer, <code>/orgs/&lt;organisation&gt;/.well-known/openid-configuration</code>.</li>
+<li><b>Identify users by <code>email</code></b>, never <code>preferred_username</code>: Portainer matched Casdoor user <code>admin</code> to its own local <code>admin</code> (administrator) by username. The canonical email can't collide with a local account, and only a Casdoor admin can change it.</li>
+<li><b>Groups</b> (Casdoor groups such as <code>team/grafana-admins</code>) are only in userinfo with <code>JWT-Standard</code>, not in the ID token.</li>
+</ul>
+
+<h2 id="day2">Day 2</h2>
+<pre>git pull &amp;&amp; KIRI_NODE=$TINY/stack/kiri-node/kiri-node tiny/build.sh &amp;&amp; CASDOOR_HOST=idp.example.com tiny/k8s/apply --restart   # update
+kubectl -n casdoor logs deploy/casdoor
+(cd $TINY/stack/platform &amp;&amp; docker compose exec -T postgres pg_dump -U postgres casdoor) &gt; casdoor.sql  # backup
+kubectl delete namespace casdoor                                                        # remove (the database stays)</pre>
+<p>A rebuilt image keeps its tag, so <code>apply</code> alone doesn't replace the pod; <code>--restart</code> does. Casdoor's sessions are files in the pod's <code>emptyDir</code>: every restart signs everyone out of Casdoor. Apps keep their own sessions and refresh tokens.</p>
+<h3 id="old-mfa">Upgrading: SMS, push or RADIUS MFA</h3>
+<p>These methods are gone. A user who had nothing else needs a recovery code, and without one can't sign in. Find them before upgrading, the built-in admin included:</p>
+<pre>SELECT owner, name, preferred_mfa_type, recovery_codes FROM "user"
+WHERE preferred_mfa_type NOT IN ('', 'app', 'email')
+  AND COALESCE(totp_secret, '') = '' AND mfa_email_enabled IS NOT TRUE;</pre>
+<p>Reset one, then let the user set up MFA again:</p>
+<pre>UPDATE "user" SET preferred_mfa_type = '' WHERE owner = 'built-in' AND name = 'admin';</pre>
+
+<h2 id="verified">What this guide rests on</h2>
+<ul>
+<li>Every setting above is what the lab deployment (<code>idp.example.com</code>) runs and was tested with. It was configured through Casdoor's admin API, not the console; the console labels here come from <code>web/src</code>.</li>
+<li>The lab deploys with <code>tiny/k8s/apply</code>; its rendered manifest matched the running one exactly.</li>
+<li>Not run end to end: a fresh deploy into an empty namespace and database, and the console's TOTP enrolment screen.</li>
+</ul>
+</main>
+</body>
+</html>

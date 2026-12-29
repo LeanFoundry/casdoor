@@ -8,7 +8,6 @@ import {PasswordRequirements, checkPasswordComplexity} from "@/lib/password-chec
 import * as Obfuscator from "@/auth/Obfuscator";
 import * as UserBackend from "@/backend/UserBackend";
 import * as Setting from "@/lib/setting";
-import {canDelegated, isDelegatedAdminOf} from "@/lib/delegated-admin";
 
 interface PasswordModalProps {
   user: any;
@@ -37,11 +36,10 @@ export function PasswordModal({user, userName, organization, account, disabled, 
   const [rePassword, setRePassword] = React.useState("");
 
   const passwordOptions: string[] = organization?.passwordOptions ?? [];
-  const hasOldPassword = user.password !== "" || user.ldap !== "";
+  const hasOldPassword = user.password !== "";
   const buttonText = hasOldPassword ? i18next.t("user:Modify password...") : i18next.t("user:Set password...");
   // an admin resetting someone else's password is not asked for the old one
-  // so is a delegated admin allowed to reset the passwords of the users in their groups
-  const needOldPassword = hasOldPassword && !Setting.isLocalAdminUser(account) && !(canDelegated(account, "passwords") && isDelegatedAdminOf(account, user));
+  const needOldPassword = hasOldPassword && !Setting.isLocalAdminUser(account);
 
   const newPasswordError = newPassword === "" ? "" : checkPasswordComplexity(newPassword, passwordOptions);
   const rePasswordError =

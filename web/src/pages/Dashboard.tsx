@@ -17,21 +17,10 @@ import {
 } from "recharts";
 import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card";
 import {ActivityHeatmap} from "@/components/common/ActivityHeatmap";
-import {CloudDashboardBanner} from "@/components/common/CloudPromo";
 import {Loading} from "@/components/common/Loading";
 import {PageHeader} from "@/components/crud/PageHeader";
 import {useAccount} from "@/hooks/use-account";
 import * as DashboardBackend from "@/backend/DashboardBackend";
-import * as SystemBackend from "@/backend/SystemInfo";
-import * as Conf from "@/Conf";
-import {
-  type DashboardSecurity,
-  EditionHero,
-  SecurityChecks,
-  SigninRisk,
-  getPostureScore,
-  getSecurityChecks,
-} from "@/components/dashboard/EditionDashboard";
 import * as Setting from "@/lib/setting";
 
 /**
@@ -110,8 +99,6 @@ export default function Dashboard() {
   const [providerData, setProviderData] = React.useState<any[] | null>(null);
   const [mfaData, setMfaData] = React.useState<any>(null);
   const [heatmapData, setHeatmapData] = React.useState<any>(null);
-  const [securityData, setSecurityData] = React.useState<DashboardSecurity | null>(null);
-  const [license, setLicense] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
 
   // a regular user has no dashboard; antd sends them to the first page their
@@ -143,16 +130,12 @@ export default function Dashboard() {
       DashboardBackend.getDashboardProviders(org),
       DashboardBackend.getDashboardMfa(org),
       DashboardBackend.getDashboardHeatmap(org),
-      DashboardBackend.getDashboardSecurity(org),
-      SystemBackend.getLicense(),
     ])
-      .then(([dash, providers, mfa, heatmap, security, licenseRes]) => {
+      .then(([dash, providers, mfa, heatmap]) => {
         apply(dash, setData);
         apply(providers, setProviderData);
         apply(mfa, setMfaData);
         apply(heatmap, setHeatmapData);
-        apply(security, setSecurityData);
-        apply(licenseRes, setLicense);
       })
       .finally(() => setLoading(false));
   }, [account]);
@@ -198,9 +181,7 @@ export default function Dashboard() {
     {key: "groupCounts", name: i18next.t("general:Groups"), data: data.groupCounts, to: "/groups"},
     {key: "resourceCounts", name: i18next.t("general:Resources"), data: data.resourceCounts, to: "/resources"},
     {key: "certCounts", name: i18next.t("general:Certs"), data: data.certCounts, to: "/certs"},
-    {key: "subscriptionCounts", name: i18next.t("general:Subscriptions"), data: data.subscriptionCounts, to: "/subscriptions", hidden: true},
     {key: "modelCounts", name: i18next.t("general:Models"), data: data.modelCounts, to: "/models", hidden: true},
-    {key: "transactionCounts", name: i18next.t("general:Transactions"), data: data.transactionCounts, to: "/transactions"},
     {key: "adapterCounts", name: i18next.t("general:Adapters"), data: data.adapterCounts, to: "/adapters", hidden: true},
     {key: "enforcerCounts", name: i18next.t("general:Enforcers"), data: data.enforcerCounts, to: "/enforcers", hidden: true},
   ].filter((s) => Array.isArray(s.data));
@@ -222,18 +203,9 @@ export default function Dashboard() {
     value: item.count,
   }));
 
-  // the look follows the edition the page runs as, which a demo site lets the visitor switch
-  const edition = Conf.Edition;
-  const checks = securityData ? getSecurityChecks(securityData, getDashboardOrganization(account)) : [];
-  const score = securityData ? getPostureScore(securityData, checks) : 0;
-
   return (
     <div className="space-y-5">
       <PageHeader title={i18next.t("general:Dashboard")} />
-
-      <CloudDashboardBanner />
-
-      <EditionHero edition={edition} license={license} data={securityData} checks={checks} score={score} />
 
       {/* Key metrics */}
       {/* Eight across only once there is room for the labels; below that they
@@ -263,13 +235,6 @@ export default function Dashboard() {
         <StatCard title={i18next.t("general:Applications")} value={at("applicationCounts", 30)} icon={<AppWindow />} to="/applications" />
         <StatCard title={i18next.t("application:Providers")} value={at("providerCounts", 30)} icon={<Plug />} to="/providers" />
       </div>
-
-      {securityData ? (
-        <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
-          <SecurityChecks edition={edition} checks={checks} />
-          <SigninRisk edition={edition} data={securityData} />
-        </div>
-      ) : null}
 
       {/* 30-day trend + provider distribution */}
       <div className="grid gap-4 xl:grid-cols-[7fr_5fr] [&>*]:min-w-0">

@@ -20,7 +20,6 @@ import (
 	"fmt"
 
 	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
 )
 
 // RevokeConsent revokes a consent record
@@ -28,6 +27,7 @@ import (
 // @Tag Consent API
 // @Description revoke a consent record
 // @Param body body object.ConsentRecord true "The consent object"
+// @Param id query string false "The id ( owner/name ) of the user, for admins; the signed-in user by default"
 // @Success 200 {object} controllers.Response The Response object
 // @router /revoke-consent [post]
 func (c *ApiController) RevokeConsent() {
@@ -56,9 +56,18 @@ func (c *ApiController) RevokeConsent() {
 		return
 	}
 
-	userObj, err := object.GetUser(userId)
+	targetId := c.Ctx.Input.Query("id")
+	if targetId == "" {
+		targetId = userId
+	}
+
+	userObj, err := object.GetUser(targetId)
 	if err != nil {
 		c.ResponseError(err.Error())
+		return
+	}
+	if targetId != userId && !c.IsAdminOrSelf(userObj) {
+		c.ResponseError(c.T("auth:Unauthorized operation"))
 		return
 	}
 	if userObj == nil {
@@ -93,11 +102,6 @@ func (c *ApiController) RevokeConsent() {
 	}
 	userObj.ApplicationScopes = newScopes
 	success, err := object.UpdateUser(userObj.GetId(), userObj, nil, false)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-	err = object.AddConsentLog(userObj, consent.Application, "revoke", consent.GrantedScopes, nil, util.GetClientIpFromRequest(c.Ctx.Request), c.Ctx.Request.UserAgent())
 	if err != nil {
 		c.ResponseError(err.Error())
 		return
@@ -179,6 +183,11 @@ func (c *ApiController) GrantConsent() {
 		return
 	}
 
+	// the consent page asks for each scope a pattern stands for
+	if expanded, ok := object.IsScopeValidAndExpand(request.Scope, application); ok {
+		request.Scope = expanded
+	}
+
 	grantedScopes, ok := object.GetConsentGrantedScopes(request.Scope, request.Scopes)
 	if !ok {
 		c.ResponseError(c.T("token:Invalid scope"))
@@ -195,14 +204,6 @@ func (c *ApiController) GrantConsent() {
 	if err != nil {
 		c.ResponseError(err.Error())
 		return
-	}
-
-	if record := object.GetConsentRecordOfUser(userObj, application); record != nil {
-		err = object.AddConsentLog(userObj, application.GetId(), "grant", record.GrantedScopes, record.DeniedScopes, util.GetClientIpFromRequest(c.Ctx.Request), c.Ctx.Request.UserAgent())
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
 	}
 
 	// Now get the OAuth code

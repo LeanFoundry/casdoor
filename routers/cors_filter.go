@@ -40,7 +40,7 @@ func setCorsHeadersWithCredentials(ctx *context.Context, origin string, allowCre
 	if origin != "" {
 		ctx.Output.Header(headerAllowOrigin, origin)
 		ctx.Output.Header(headerAllowMethods, "POST, GET, OPTIONS, DELETE")
-		ctx.Output.Header(headerAllowHeaders, "Content-Type, Authorization, X-Requested-With, X-Casdoor-Device, Mcp-Protocol-Version")
+		ctx.Output.Header(headerAllowHeaders, "Content-Type, Authorization, X-Requested-With, X-Casdoor-Device")
 		if allowCredentials {
 			ctx.Output.Header(headerAllowCredentials, "true")
 		}
@@ -68,11 +68,6 @@ func CorsFilter(ctx *context.Context) {
 	if err != nil {
 		ctx.ResponseWriter.WriteHeader(http.StatusForbidden)
 		responseError(ctx, err.Error())
-		return
-	}
-
-	if originHostname == "appleid.apple.com" {
-		setCorsHeaders(ctx, origin)
 		return
 	}
 

@@ -1,11 +1,10 @@
 apiVersion: v2
 name: casdoor
-description: An open-source Agent-first Identity and Access Management (IAM) /LLM MCP & agent gateway and auth server with web UI supporting OpenClaw, MCP, OAuth, OIDC, SAML, CAS, LDAP, SCIM, WebAuthn, TOTP, MFA, Face ID, Google Workspace, Azure AD
+description: A lightweight identity provider for small self-hosted clusters, a fork of Casdoor v4.27.1. It federates external logins into local accounts over OAuth, OIDC and SAML
 type: application
-# version and appVersion are set from the release tag by the Docker Release job
-version: 0.0.0
-appVersion: 0.0.0
-home: https://casdoor.ai
+version: 1.0.0
+appVersion: 1.0.0
+home: https://github.com/LeanFoundry/casdoor
 icon: https://cdn.casdoor.com/static/favicon.png
 keywords:
   - casdoor
@@ -14,19 +13,7 @@ keywords:
   - oauth
   - oidc
   - saml
-  - ldap
   - authentication
-sources:
-  - https://github.com/casdoor/casdoor
-maintainers:
-  - name: Casdoor
-    email: admin@casdoor.org
-    url: https://casdoor.ai
 annotations:
   artifacthub.io/category: security
   artifacthub.io/license: Apache-2.0
-  artifacthub.io/links: |
-    - name: Documentation
-      url: https://casdoor.ai/docs/basic/try-with-helm
-    - name: Demo
-      url: https://door.casdoor.com

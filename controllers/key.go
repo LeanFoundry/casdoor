@@ -182,6 +182,11 @@ func (c *ApiController) UpdateKey() {
 		return
 	}
 
+	if err := object.CheckExpireTime(key.ExpireTime); err != nil {
+		c.ResponseError(err.Error())
+		return
+	}
+
 	c.Data["json"] = wrapActionResponse(object.UpdateKey(id, &key))
 	c.ServeJSON()
 }
@@ -202,6 +207,11 @@ func (c *ApiController) AddKey() {
 	}
 
 	if !c.checkKeyPermission(nil, &key) {
+		return
+	}
+
+	if err := object.CheckExpireTime(key.ExpireTime); err != nil {
+		c.ResponseError(err.Error())
 		return
 	}
 

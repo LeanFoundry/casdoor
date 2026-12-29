@@ -22,11 +22,13 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/casdoor/casdoor/util"
 )
 
 const MfaRememberCookieName = "casdoor_mfa_remember"
 
-func getMfaRememberSignature(userId string, deadline string) (string, error) {
+func getMfaRememberSignature(user *User, deadline string) (string, error) {
 	cert, err := getCert("admin", "cert-built-in")
 	if err != nil {
 		return "", err
@@ -36,24 +38,29 @@ func getMfaRememberSignature(userId string, deadline string) (string, error) {
 	}
 
 	seed := cert.PrivateKey
-	if cert.IsHsmKey() {
-		seed, err = getHsmSecret(cert, "mfa-remember")
-		if err != nil {
-			return "", err
-		}
-	}
 	if seed == "" {
 		return "", fmt.Errorf("the cert: admin/cert-built-in is not found")
 	}
 
 	key := sha256.Sum256([]byte("mfa-remember:" + seed))
 	mac := hmac.New(sha256.New, key[:])
-	mac.Write([]byte(userId + "|" + deadline))
+	mac.Write([]byte(user.GetId() + "|" + deadline + "|" + user.MfaRememberSecret))
 	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 
+// SetMfaRememberDeadline lets the devices of user skip MFA until deadline. The secret in their
+// cookies is renewed only after it was cleared, which forgets all of them.
+func SetMfaRememberDeadline(user *User, deadline string) error {
+	user.MfaRememberDeadline = deadline
+	if user.MfaRememberSecret == "" {
+		user.MfaRememberSecret = util.GenerateId()
+	}
+	_, err := UpdateUser(user.GetId(), user, []string{"mfa_remember_deadline", "mfa_remember_secret"}, user.IsAdmin)
+	return err
+}
+
 func GetMfaRememberToken(user *User, deadline string) (string, error) {
-	signature, err := getMfaRememberSignature(user.GetId(), deadline)
+	signature, err := getMfaRememberSignature(user, deadline)
 	if err != nil {
 		return "", err
 	}
@@ -64,7 +71,7 @@ func GetMfaRememberToken(user *User, deadline string) (string, error) {
 
 func IsMfaRemembered(user *User, token string) bool {
 	userDeadline, err := time.Parse(time.RFC3339, user.MfaRememberDeadline)
-	if err != nil || !userDeadline.After(time.Now()) {
+	if err != nil || !userDeadline.After(time.Now()) || user.MfaRememberSecret == "" {
 		return false
 	}
 
@@ -81,7 +88,7 @@ func IsMfaRemembered(user *User, token string) bool {
 		return false
 	}
 
-	expectedSignature, err := getMfaRememberSignature(userId, deadline)
+	expectedSignature, err := getMfaRememberSignature(user, deadline)
 	if err != nil || !hmac.Equal([]byte(signature), []byte(expectedSignature)) {
 		return false
 	}

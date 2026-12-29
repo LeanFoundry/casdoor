@@ -6,27 +6,11 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {SendCodeInput} from "@/components/auth/SendCodeInput";
 import {CodeInput} from "@/components/auth/CodeInput";
-import {PushWait} from "@/components/auth/mfa/PushWait";
 import * as AuthBackend from "@/backend/AuthBackend";
 import * as Setting from "@/lib/setting";
-import {
-  EmailMfaType,
-  PushMfaType,
-  RadiusMfaType,
-  SmsMfaType,
-  TotpMfaType,
-} from "@/components/auth/mfa/constants";
+import {EmailMfaType, TotpMfaType} from "@/components/auth/mfa/constants";
 
-export {
-  NextMfa,
-  RequiredMfa,
-  SmsMfaType,
-  EmailMfaType,
-  TotpMfaType,
-  RadiusMfaType,
-  PushMfaType,
-  RecoveryMfaType,
-} from "@/components/auth/mfa/constants";
+export {NextMfa, RequiredMfa} from "@/components/auth/mfa/constants";
 
 /** The factor the user marked preferred, falling back to the first one. */
 export function getPreferredMfaProp(mfaProps: any[]) {
@@ -36,14 +20,10 @@ export function getPreferredMfaProp(mfaProps: any[]) {
 /** Label of the "use another factor" link, as antd's renderMfaAuthVerifyForm has it. */
 function getSwitchLabel(mfaType: string) {
   switch (mfaType) {
-  case SmsMfaType:
-    return i18next.t("mfa:Use SMS");
   case TotpMfaType:
     return i18next.t("mfa:Use Authenticator App");
   case EmailMfaType:
     return i18next.t("mfa:Use Email");
-  case PushMfaType:
-    return i18next.t("mfa:Use phone confirmation");
   default:
     return "";
   }
@@ -67,7 +47,8 @@ export function MfaVerify({formValues, authParams, mfaProps, application, onSucc
   const [loading, setLoading] = React.useState(false);
   const [passcode, setPasscode] = React.useState("");
   const [recoveryCode, setRecoveryCode] = React.useState("");
-  const [useRecovery, setUseRecovery] = React.useState(false);
+  // no factor to choose when the user's only one was of a removed type
+  const [useRecovery, setUseRecovery] = React.useState(() => Array.isArray(mfaProps) && mfaProps.length === 0);
   const [remember, setRemember] = React.useState(false);
 
   // The backend answers with every enabled factor; the user starts on their
@@ -84,8 +65,7 @@ export function MfaVerify({formValues, authParams, mfaProps, application, onSucc
   const post = (extra: Record<string, any>) => {
     setLoading(true);
     const values = {...formValues, password: "", username: "", mfaType: selected?.mfaType, ...extra};
-    const loginFunction = formValues.type === "cas" ? AuthBackend.loginCas : AuthBackend.login;
-    loginFunction(values, authParams)
+    AuthBackend.login(values, authParams)
       .then((res: any) => {
         if (res.status === "ok") {
           onSuccess(res);
@@ -114,46 +94,26 @@ export function MfaVerify({formValues, authParams, mfaProps, application, onSucc
         <Button className="w-full" loading={loading} onClick={() => post({recoveryCode})}>
           {i18next.t("forget:Verify")}
         </Button>
-        <Button variant="link" className="w-full" onClick={() => setUseRecovery(false)}>
-          {i18next.t("mfa:Have problems?")} {i18next.t("mfa:Use SMS verification code")}
-        </Button>
+        {selected ? (
+          <Button variant="link" className="w-full" onClick={() => setUseRecovery(false)}>
+            {getSwitchLabel(selected.mfaType)}
+          </Button>
+        ) : null}
       </div>
     );
   }
 
-  const isCodeType = selected?.mfaType === SmsMfaType || selected?.mfaType === EmailMfaType;
+  const isEmail = selected?.mfaType === EmailMfaType;
   const verifyComplete = () => {
     if (!loading) {
       post({passcode, enableMfaRemember: remember});
     }
   };
 
-  // The antd MfaAuthVerifyForm branches on the factor: SMS/email get a "Get Code"
-  // field, TOTP an authenticator code, push the code from the notification, and
-  // RADIUS the account's RADIUS password.
-  const {prompt, placeholder} = (() => {
-    if (selected?.mfaType === PushMfaType) {
-      return {
-        prompt: i18next.t("mfa:You have enabled Multi-Factor Authentication, please enter the verification code from push notification"),
-        placeholder: i18next.t("code:Enter your code"),
-      };
-    }
-    if (selected?.mfaType === RadiusMfaType) {
-      return {
-        prompt: i18next.t("mfa:You have enabled Multi-Factor Authentication, please enter the RADIUS password"),
-        placeholder: i18next.t("general:Password"),
-      };
-    }
-    return {
-      prompt: i18next.t("mfa:You have enabled Multi-Factor Authentication, please enter the TOTP code"),
-      placeholder: i18next.t("code:Enter your code"),
-    };
-  })();
-
   return (
     <div className="space-y-4">
       <h2 className="text-center text-xl font-semibold tracking-tight">{i18next.t("mfa:Multi-factor authentication")}</h2>
-      {isCodeType ? (
+      {isEmail ? (
         <>
           <p className="text-sm text-muted-foreground">
             {i18next.t("mfa:You have enabled Multi-Factor Authentication, Please click 'Get Code' to continue")}
@@ -164,56 +124,32 @@ export function MfaVerify({formValues, authParams, mfaProps, application, onSucc
             value={passcode}
             onChange={setPasscode}
             method="mfaAuth"
-            destType={selected.mfaType === EmailMfaType ? "email" : "phone"}
             dest={selected?.secret ?? ""}
-            countryCode={selected?.countryCode ?? ""}
             application={application}
             applicationId={Setting.getApplicationName(application)}
             onComplete={verifyComplete}
           />
         </>
-      ) : selected?.mfaType === PushMfaType ? (
-        <PushWait
-          key={selected?.mfaType}
-          application={Setting.getApplicationName(application)}
-          onApproved={(challengeId) => post({passcode: challengeId, enableMfaRemember: remember})}
-        />
-      ) : selected?.mfaType === TotpMfaType ? (
-        <>
-          <p className="text-sm text-muted-foreground">{prompt}</p>
-          <CodeInput autoFocus value={passcode} onChange={setPasscode} onComplete={verifyComplete} />
-        </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">{prompt}</p>
-          <Input
-            autoFocus
-            // RADIUS takes a password, not digits, so only the code factors get a numeric keypad
-            inputMode={selected?.mfaType === RadiusMfaType ? "text" : "numeric"}
-            value={passcode}
-            placeholder={placeholder}
-            onChange={(e) => setPasscode(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                post({passcode, enableMfaRemember: remember});
-              }
-            }}
-          />
+          <p className="text-sm text-muted-foreground">
+            {i18next.t("mfa:You have enabled Multi-Factor Authentication, please enter the TOTP code")}
+          </p>
+          <CodeInput autoFocus value={passcode} onChange={setPasscode} onComplete={verifyComplete} />
         </>
       )}
 
-      <div className="flex items-center gap-2">
+      {/* 0 hours turns remembering off */}
+      {selected?.mfaRememberInHours > 0 && <div className="flex items-center gap-2">
         <Checkbox id="mfa-remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
         <Label htmlFor="mfa-remember" className="text-sm font-normal">
           {i18next.t("mfa:Remember this account for {hour} hours").replace("{hour}", selected?.mfaRememberInHours)}
         </Label>
-      </div>
+      </div>}
 
-      {selected?.mfaType !== PushMfaType ? (
-        <Button className="w-full" loading={loading} onClick={() => post({passcode, enableMfaRemember: remember})}>
-          {i18next.t("mfa:Verify Code")}
-        </Button>
-      ) : null}
+      <Button className="w-full" loading={loading} onClick={() => post({passcode, enableMfaRemember: remember})}>
+        {i18next.t("mfa:Verify Code")}
+      </Button>
       {factors
         .filter((item) => item.mfaType !== selected?.mfaType && getSwitchLabel(item.mfaType))
         .map((item) => (

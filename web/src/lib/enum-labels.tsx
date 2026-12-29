@@ -22,40 +22,9 @@ export interface EnumEntry {
 
 export type EnumMap = Record<string, EnumEntry>;
 
-export const TICKET_STATES: EnumMap = {
-  "Open": {i18nKey: "ticket:Open", variant: "info"},
-  "In Progress": {i18nKey: "ticket:In Progress", variant: "warning"},
-  "Resolved": {i18nKey: "ticket:Resolved", variant: "success"},
-  "Closed": {i18nKey: "ticket:Closed", variant: "secondary"},
-};
-
-export const SUBSCRIPTION_STATES: EnumMap = {
-  "Pending": {i18nKey: "webhook:Pending", variant: "info"},
-  "Active": {i18nKey: "subscription:Active", variant: "success"},
-  "Upcoming": {i18nKey: "subscription:Upcoming", variant: "warning"},
-  "Expired": {i18nKey: "subscription:Expired", variant: "warning"},
-  "Error": {i18nKey: "general:Error", variant: "destructive"},
-  "Suspended": {i18nKey: "subscription:Suspended", variant: "secondary"},
-};
-
-export const RENEWAL_STATES: EnumMap = {
-  "Renewing": {i18nKey: "subscription:Renewing", variant: "info"},
-  "Renewed": {i18nKey: "subscription:Renewed", variant: "success"},
-  "Failed": {i18nKey: "subscription:Renewal failed", variant: "destructive"},
-};
-
-/** the payment provider types whose subscriptions can be charged again without the payer */
-export const AUTO_RENEW_PAYMENT_TYPES = ["Balance", "Stripe"];
-
 export const INVITATION_STATES: EnumMap = {
   "Active": {i18nKey: "subscription:Active", variant: "success"},
   "Suspended": {i18nKey: "subscription:Suspended", variant: "secondary"},
-};
-
-export const COUPON_STATES: EnumMap = {
-  "Active": {i18nKey: "subscription:Active", variant: "success"},
-  "Inactive": {i18nKey: "key:Inactive", variant: "secondary"},
-  "Expired": {i18nKey: "subscription:Expired", variant: "destructive"},
 };
 
 export const KEY_STATES: EnumMap = {
@@ -90,17 +59,6 @@ export const PERMISSION_RESOURCE_TYPES: EnumMap = {
   "TreeNode": {i18nKey: "permission:TreeNode"},
   "Custom": {i18nKey: "general:Custom"},
   "API": {i18nKey: "API"},
-};
-
-export const COUPON_DISCOUNT_TYPES: EnumMap = {
-  "percentage": {i18nKey: "coupon:Percentage"},
-  "fixed": {i18nKey: "coupon:Fixed"},
-};
-
-export const COUPON_SCOPES: EnumMap = {
-  "universal": {i18nKey: "coupon:Universal", variant: "info"},
-  "product": {i18nKey: "coupon:Product specific", variant: "success"},
-  "user": {i18nKey: "coupon:User specific", variant: "warning"},
 };
 
 export const KEY_TYPES: EnumMap = {
@@ -139,13 +97,6 @@ export const PROVIDER_CODE_RULES: EnumMap = {
 export const PROVIDER_BINDING_RULES: EnumMap = {
   "Email": {i18nKey: "general:Email"},
   "Name": {i18nKey: "general:Name"},
-  "Phone": {i18nKey: "general:Phone"},
-};
-
-export const LDAP_PASSWORD_TYPES: EnumMap = {
-  "Plain": {i18nKey: "general:Plain"},
-  "SSHA": {i18nKey: "SSHA"},
-  "MD5": {i18nKey: "MD5"},
 };
 
 /**

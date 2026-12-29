@@ -137,9 +137,23 @@ func (c *ApiController) Unlink() {
 		return
 	}
 
+	// SAML sign-ins are also remembered as a third-party link, of those types only Custom has a user column
+	isLinkDeleted := false
+	if providerName != "" {
+		isLinkDeleted, err = object.DeleteThirdPartyLink(unlinkedUser.Owner, unlinkedUser.Name, providerName)
+		if err != nil {
+			c.ResponseError(err.Error())
+			return
+		}
+		if isLinkDeleted && providerType != "Custom" {
+			c.ResponseOk()
+			return
+		}
+	}
+
 	value := object.GetUserField(unlinkedUser, providerType)
 
-	if value == "" {
+	if value == "" && !isLinkDeleted {
 		c.ResponseError(c.T("link:Please link first"), value)
 		return
 	}

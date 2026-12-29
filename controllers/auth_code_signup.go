@@ -23,52 +23,26 @@ import (
 	"github.com/casdoor/casdoor/util"
 )
 
-// answerCodeSigninSignup answers a verification-code sign-in of an email or phone that has
-// no account. When the application takes signups, the code is checked but not used up: the
-// signup page posts it again with the rest of the signup items, and /api/signup checks it
-// the same way as a code the signup page sent itself
+// answerCodeSigninSignup answers a verification-code sign-in of an email that has no account.
+// When the application takes signups, the code is checked but not used up: the signup page
+// posts it again with the rest of the signup items, and /api/signup checks it the same way as
+// a code the signup page sent itself
 func (c *ApiController) answerCodeSigninSignup(application *object.Application, authForm *form.AuthForm) {
-	verifyType := object.GetVerifyType(authForm.Username)
-	if !application.IsCodeSigninSignupEnabled(verifyType) || !application.IsSignupAllowedFor(authForm.Organization) {
+	dest := strings.TrimSpace(authForm.Username)
+	if !util.IsEmailValid(dest) || !application.IsCodeSigninSignupEnabled(object.VerifyTypeEmail) || !application.IsSignupAllowedFor(authForm.Organization) {
 		c.ResponseError(fmt.Sprintf(c.T("general:The user: %s doesn't exist"), util.GetId(authForm.Organization, authForm.Username)))
 		return
 	}
 
-	dest := strings.TrimSpace(authForm.Username)
-	checkDest := dest
-	countryCode := authForm.CountryCode
-	if verifyType == object.VerifyTypePhone {
-		// a national number is the one of the organization's first region, as
-		// /api/send-verification-code resolves it for an address with no account
-		if countryCode == "" && !strings.HasPrefix(dest, "+") {
-			organization, err := object.GetOrganization(util.GetId("admin", application.Organization))
-			if err != nil {
-				c.ResponseError(err.Error())
-				return
-			}
-			if organization != nil && len(organization.CountryCodes) > 0 {
-				countryCode = organization.CountryCodes[0]
-			}
-		}
-
-		var ok bool
-		if checkDest, ok = util.GetE164Number(dest, countryCode); !ok {
-			c.ResponseError(fmt.Sprintf(c.T("verification:Phone number is invalid in your region %s"), countryCode))
-			return
-		}
-		dest, countryCode = util.ParseE164Phone(checkDest)
-	}
-
 	clientIp := util.GetClientIpFromRequest(c.Ctx.Request)
-	err := object.CheckVerifyCodeWithLimitAndIp(nil, clientIp, checkDest, authForm.Code, c.GetAcceptLanguage())
+	err := object.CheckVerifyCodeWithLimitAndIp(nil, authForm.Organization, clientIp, dest, authForm.Code, c.GetAcceptLanguage(), object.LoginPurpose)
 	if err != nil {
-		c.ResponseError(fmt.Sprintf("%s - %s", verifyType, err.Error()))
+		c.ResponseError(fmt.Sprintf("%s - %s", object.VerifyTypeEmail, err.Error()))
 		return
 	}
 
 	c.ResponseOk(object.NextSignup, map[string]string{
-		"type":        verifyType,
-		"dest":        dest,
-		"countryCode": countryCode,
+		"type": object.VerifyTypeEmail,
+		"dest": dest,
 	})
 }

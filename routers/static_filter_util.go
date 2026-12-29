@@ -26,16 +26,12 @@ var (
 	defaultLanguage = conf.GetConfigString("defaultLanguage")
 )
 
-// supportedLanguages mirrors the list used by the frontend in web/src/i18n.ts.
+// supportedLanguages mirrors the locales the frontend ships (web/src/locales).
 // It is used to normalize the language written into the <html lang="..."> attribute
 // of the served index.html, so browsers do not mis-detect the page language and
 // offer to translate a page that already matches the user's language.
 var supportedLanguages = map[string]bool{
-	"en": true, "zh": true, "es": true, "fr": true, "de": true, "id": true,
-	"ja": true, "ko": true, "ru": true, "vi": true, "pt": true, "it": true,
-	"ms": true, "tr": true, "ar": true, "he": true, "nl": true, "pl": true,
-	"fi": true, "sv": true, "uk": true, "kk": true, "fa": true, "cs": true,
-	"sk": true, "az": true,
+	"en": true,
 }
 
 // normalizeLanguage returns the 2-letter code if it is supported, otherwise "".

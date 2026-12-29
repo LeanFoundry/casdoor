@@ -23,7 +23,6 @@ import {BasePath} from "./lib/base-path";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import {ThemeProvider} from "./hooks/use-theme";
 import {AccountProvider} from "./hooks/use-account";
-import {useLanguageVersion} from "./hooks/use-language";
 import {TooltipProvider} from "./components/ui/tooltip";
 import {Toaster} from "./components/ui/sonner";
 
@@ -47,11 +46,7 @@ window.addEventListener("vite:preloadError", (event) => {
   window.location.reload();
 });
 
-// re-rendered from the root on a language change, so every screen picks up the new
-// bundle right away instead of waiting for a reload
 function Root() {
-  useLanguageVersion();
-
   return (
     <ErrorBoundary>
       <ThemeProvider>

@@ -5,6 +5,8 @@ describe("Test providers", () => {
 
   it("test providers", () => {
     cy.visitListPage("/providers");
-    cy.openFirstRow();
+    cy.get("#add-button", {timeout: 20000}).click();
+    cy.location("pathname").should("not.eq", "/providers");
+    cy.assertEditPageLoaded();
   });
 });

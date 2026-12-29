@@ -70,7 +70,7 @@ func (c *ApiController) checkMagicLinkSignin(authForm *form.AuthForm) (*object.U
 	authForm.Organization = magicLink.Owner
 	authForm.Username = magicLink.Email
 
-	user, err := getUserByEmail(magicLink.Owner, magicLink.Email)
+	user, err := object.GetUserByEmail(magicLink.Owner, magicLink.Email)
 	if err != nil {
 		return nil, err
 	}
@@ -178,11 +178,6 @@ func (c *ApiController) addMagicLinkUser(application *object.Application, magicL
 	}
 	if !affected {
 		return nil, errors.New(c.T("account:Failed to add user"))
-	}
-
-	err = object.AddUserToOriginalDatabase(user)
-	if err != nil {
-		return nil, err
 	}
 
 	c.Ctx.Input.SetParam("recordSignup", "true")

@@ -16,8 +16,6 @@ package util
 
 import (
 	"bytes"
-	"crypto/md5"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -25,10 +23,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
-	"unicode"
-
-	"github.com/nyaruka/phonenumbers"
 )
 
 func ParseInt(s string) int {
@@ -64,24 +58,6 @@ func ParseFloat(s string) float64 {
 	}
 
 	return f
-}
-
-func ParseBool(s string) bool {
-	if s == "\x01" || s == "true" {
-		return true
-	} else if s == "false" {
-		return false
-	}
-
-	i := ParseInt(s)
-	return i != 0
-}
-
-func BoolToString(b bool) string {
-	if b {
-		return "1"
-	}
-	return "0"
 }
 
 // CamelToSnakeCase This function transform camelcase in snakecase LoremIpsum in lorem_ipsum
@@ -167,36 +143,12 @@ func GenerateId() string {
 	return GenerateUUID()
 }
 
-func GenerateTimeId() string {
-	timestamp := time.Now().Unix()
-	tm := time.Unix(timestamp, 0)
-	t := tm.Format("20060102_150405")
-
-	random := GenerateUUID()[0:7]
-
-	res := fmt.Sprintf("%s_%s", t, random)
-	return res
-}
-
-func GenerateSimpleTimeId() string {
-	timestamp := time.Now().Unix()
-	tm := time.Unix(timestamp, 0)
-	t := tm.Format("20060102150405")
-
-	return t
-}
-
 func GetId(owner, name string) string {
 	return fmt.Sprintf("%s/%s", owner, name)
 }
 
 func GetSessionId(owner, name, application string) string {
 	return fmt.Sprintf("%s/%s/%s", owner, name, application)
-}
-
-func GetMd5Hash(text string) string {
-	hash := md5.Sum([]byte(text))
-	return hex.EncodeToString(hash[:])
 }
 
 func IsStringsEmpty(strs ...string) bool {
@@ -222,50 +174,6 @@ func WriteStringToPath(s string, path string) {
 	if err != nil {
 		panic(err)
 	}
-}
-
-func IsChinese(str string) bool {
-	var flag bool
-	for _, v := range str {
-		if unicode.Is(unicode.Han, v) {
-			flag = true
-			break
-		}
-	}
-	return flag
-}
-
-func GetMaskedPhone(phone string) string {
-	return rePhone.ReplaceAllString(phone, "$1****$2")
-}
-
-func GetSeperatedPhone(phone string) string {
-	if strings.HasPrefix(phone, "+") {
-		phoneNumberParsed, err := phonenumbers.Parse(phone, "")
-		if err != nil {
-			return phone
-		}
-
-		phone = fmt.Sprintf("%d", phoneNumberParsed.GetNationalNumber())
-	}
-
-	return phone
-}
-
-// ParseE164Phone parses an E.164 international phone number (e.g. "+49768456789")
-// and returns the national number string and the ISO 3166-1 alpha-2 region code (e.g. "768456789", "DE").
-// If the phone does not start with "+" or cannot be parsed, it returns the original phone and an empty region code.
-func ParseE164Phone(phone string) (nationalNumber string, regionCode string) {
-	if !strings.HasPrefix(phone, "+") {
-		return phone, ""
-	}
-	phoneNumberParsed, err := phonenumbers.Parse(phone, "")
-	if err != nil {
-		return phone, ""
-	}
-	nationalNumber = fmt.Sprintf("%d", phoneNumberParsed.GetNationalNumber())
-	regionCode = phonenumbers.GetRegionCodeForNumber(phoneNumberParsed)
-	return nationalNumber, regionCode
 }
 
 func GetMaskedEmail(email string) string {
@@ -305,16 +213,6 @@ func GetEndPoint(endpoint string) string {
 	return endpoint
 }
 
-// HasString reports if slice has input string.
-func HasString(strs []string, str string) bool {
-	for _, i := range strs {
-		if i == str {
-			return true
-		}
-	}
-	return false
-}
-
 func ParseIdToString(input interface{}) (string, error) {
 	switch v := input.(type) {
 	case string:
@@ -338,15 +236,6 @@ func GetValueFromDataSourceName(key string, dataSourceName string) string {
 	}
 
 	return ""
-}
-
-func GetUsernameFromEmail(email string) string {
-	tokens := strings.Split(email, "@")
-	if len(tokens) == 0 {
-		return GenerateUUID()
-	} else {
-		return tokens[0]
-	}
 }
 
 func StringToInterfaceArray(array []string) []interface{} {

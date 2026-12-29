@@ -15,19 +15,16 @@
 package object
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/i18n"
 	"github.com/casdoor/casdoor/idp"
 	"github.com/casdoor/casdoor/util"
-	"github.com/go-webauthn/webauthn/webauthn"
 	jsoniter "github.com/json-iterator/go"
 	"github.com/xorm-io/core"
 	"golang.org/x/oauth2"
@@ -48,26 +45,19 @@ func GetUserByField(organizationName string, field string, value string) (*User,
 		return nil, err
 	}
 
-	if existed {
-		return &user, nil
-	} else {
-		return nil, nil
-	}
-}
-
-func GetUserByFieldIgnoreCase(organizationName string, field string, value string) (*User, error) {
-	if field == "" || value == "" {
-		return nil, nil
-	}
-
-	if !util.FilterSQLIdentifier(field) {
-		return nil, nil
-	}
-
-	user := User{Owner: organizationName}
-	existed, err := ormer.Engine.Where(fmt.Sprintf("lower(%s)=?", strings.ToLower(field)), strings.ToLower(value)).Get(&user)
-	if err != nil {
-		return nil, err
+	// emails are compared without regard to case, after the exact match so that of two rows differing only in
+	// case the one typed wins, then the lower case one, which is how new emails are stored
+	if !existed && strings.EqualFold(field, "email") {
+		for _, condition := range []string{"email = ?", "lower(email) = ?"} {
+			user = User{Owner: organizationName}
+			existed, err = ormer.Engine.Where(condition, strings.ToLower(value)).Get(&user)
+			if err != nil {
+				return nil, err
+			}
+			if existed {
+				break
+			}
+		}
 	}
 
 	if existed {
@@ -79,32 +69,6 @@ func GetUserByFieldIgnoreCase(organizationName string, field string, value strin
 
 func HasUserByField(organizationName string, field string, value string) bool {
 	user, err := GetUserByField(organizationName, field, value)
-	if err != nil {
-		panic(err)
-	}
-	return user != nil
-}
-
-func GetUserByPhoneAndCountryCode(organizationName string, phone string, countryCode string) (*User, error) {
-	if phone == "" {
-		return nil, nil
-	}
-
-	user := User{Owner: organizationName, Phone: phone, CountryCode: countryCode}
-	existed, err := ormer.Engine.Get(&user)
-	if err != nil {
-		return nil, err
-	}
-
-	if existed {
-		return &user, nil
-	} else {
-		return nil, nil
-	}
-}
-
-func HasUserByPhoneAndCountryCode(organizationName string, phone string, countryCode string) bool {
-	user, err := GetUserByPhoneAndCountryCode(organizationName, phone, countryCode)
 	if err != nil {
 		panic(err)
 	}
@@ -134,33 +98,7 @@ func GetUserByFields(organization string, field string) (*User, error) {
 
 	// check email
 	if strings.Contains(field, "@") {
-		normalizedEmail := strings.ToLower(field)
-		user, err = GetUserByField(organization, "email", normalizedEmail)
-		if user != nil || err != nil {
-			return user, err
-		}
-	}
-
-	// check phone
-	nationalPhone, regionCode := util.ParseE164Phone(field)
-	if regionCode != "" {
-		// E.164 number with a recognisable region: query by both phone and country_code
-		// so that two users in different countries sharing the same local number are distinguished.
-		u := User{Owner: organization, Phone: nationalPhone, CountryCode: regionCode}
-		existed, queryErr := ormer.Engine.Get(&u)
-		if queryErr != nil {
-			return nil, queryErr
-		}
-		if existed {
-			return &u, nil
-		}
-	} else {
-		user, err = GetUserByField(organization, "phone", nationalPhone)
-		if user != nil || err != nil {
-			return user, err
-		}
-
-		user, err = getUserByNationalPhone(organization, field)
+		user, err = GetUserByField(organization, "email", field)
 		if user != nil || err != nil {
 			return user, err
 		}
@@ -176,37 +114,6 @@ func GetUserByFields(organization string, field string) (*User, error) {
 	user, err = GetUserByField(organization, "id_card", field)
 	if user != nil || err != nil {
 		return user, err
-	}
-
-	return nil, nil
-}
-
-// getUserByNationalPhone matches a phone number typed in the national format (e.g. "0796488996")
-// against the normalized number stored at signup, trying each country code of the organization.
-func getUserByNationalPhone(organization string, phone string) (*User, error) {
-	if phone == "" || strings.ContainsAny(phone, "@+") {
-		return nil, nil
-	}
-
-	org, err := getOrganization("admin", organization)
-	if err != nil || org == nil {
-		return nil, err
-	}
-
-	for _, countryCode := range org.CountryCodes {
-		if countryCode == "" || countryCode == "All" {
-			continue
-		}
-
-		normalizedPhone, normalizedCountryCode, ok := util.GetNormalizedPhone(phone, countryCode)
-		if !ok || normalizedPhone == phone {
-			continue
-		}
-
-		user, err := GetUserByPhoneAndCountryCode(organization, normalizedPhone, normalizedCountryCode)
-		if user != nil || err != nil {
-			return user, err
-		}
 	}
 
 	return nil, nil
@@ -295,7 +202,9 @@ func SetUserField(user *User, field string, value string) (bool, error) {
 			return false, err
 		}
 
-		user.UpdateUserPassword(organization)
+		if err = user.UpdateUserPassword(organization); err != nil {
+			return false, err
+		}
 		bean[strings.ToLower(field)] = user.Password
 		bean["password_type"] = user.PasswordType
 	} else {
@@ -308,11 +217,6 @@ func SetUserField(user *User, field string, value string) (bool, error) {
 	}
 
 	user, err = getUser(user.Owner, user.Name)
-	if err != nil {
-		return false, err
-	}
-
-	err = user.UpdateUserHash()
 	if err != nil {
 		return false, err
 	}
@@ -353,18 +257,6 @@ func getUserProperty(user *User, field string) string {
 		return ""
 	}
 	return user.Properties[field]
-}
-
-func getUserExtraProperty(user *User, providerType, key string) (string, error) {
-	extraJson := getUserProperty(user, fmt.Sprintf("oauth_%s_extra", providerType))
-	if extraJson == "" {
-		return "", nil
-	}
-	extra := make(map[string]string)
-	if err := jsoniter.Unmarshal([]byte(extraJson), &extra); err != nil {
-		return "", err
-	}
-	return extra[key], nil
 }
 
 // getOAuthTokenPropertyKey returns the property key for storing OAuth tokens
@@ -535,14 +427,6 @@ func applyUserMapping(user *User, extraClaims map[string]string, userMapping map
 
 		// Map to user fields based on field name
 		switch strings.ToLower(userField) {
-		case "phone":
-			if user.Phone == "" {
-				user.Phone = claimValue
-			}
-		case "countrycode":
-			if user.CountryCode == "" {
-				user.CountryCode = claimValue
-			}
 		case "firstname":
 			if user.FirstName == "" {
 				user.FirstName = claimValue
@@ -662,7 +546,6 @@ func GetAccountItemForUpdate(name string, organization *Organization) *AccountIt
 }
 
 func restoreAdminOnlyUserFields(oldUser, newUser *User) {
-	newUser.MfaPhoneEnabled = oldUser.MfaPhoneEnabled
 	newUser.MfaEmailEnabled = oldUser.MfaEmailEnabled
 	newUser.MfaItems = oldUser.MfaItems
 	newUser.MfaRememberDeadline = oldUser.MfaRememberDeadline
@@ -671,24 +554,6 @@ func restoreAdminOnlyUserFields(oldUser, newUser *User) {
 	newUser.LastChangePasswordTime = oldUser.LastChangePasswordTime
 	newUser.RegisterType = oldUser.RegisterType
 	newUser.RegisterSource = oldUser.RegisterSource
-	newUser.WebauthnCredentials = getKeptWebauthnCredentials(oldUser.WebauthnCredentials, newUser.WebauthnCredentials)
-}
-
-func getKeptWebauthnCredentials(oldCredentials, newCredentials []webauthn.Credential) []webauthn.Credential {
-	if newCredentials == nil {
-		return oldCredentials
-	}
-
-	res := []webauthn.Credential{}
-	for _, oldCredential := range oldCredentials {
-		for _, newCredential := range newCredentials {
-			if bytes.Equal(oldCredential.ID, newCredential.ID) {
-				res = append(res, oldCredential)
-				break
-			}
-		}
-	}
-	return res
 }
 
 func CheckPermissionForUpdateUser(oldUser, newUser *User, isAdmin bool, allowDisplayNameEmpty bool, lang string) (bool, string) {
@@ -724,6 +589,19 @@ func CheckPermissionForUpdateUser(oldUser, newUser *User, isAdmin bool, allowDis
 		if !userVisible(isAdmin, item) {
 			newUser.Id = oldUser.Id
 		} else {
+			itemsChanged = append(itemsChanged, item)
+		}
+	}
+	if oldUser.RealName != newUser.RealName {
+		item := GetAccountItemByName("Real name", organization)
+		if !userVisible(isAdmin, item) {
+			newUser.RealName = oldUser.RealName
+		} else {
+			// the real name is what the ID card verification vouched for
+			if !isAdmin && oldUser.IsVerified {
+				return false, i18n.Translate(lang, "auth:Unauthorized operation")
+			}
+
 			itemsChanged = append(itemsChanged, item)
 		}
 	}
@@ -768,22 +646,6 @@ func CheckPermissionForUpdateUser(oldUser, newUser *User, isAdmin bool, allowDis
 		item := GetAccountItemByName("Email", organization)
 		if !userVisible(isAdmin, item) {
 			newUser.Email = oldUser.Email
-		} else {
-			itemsChanged = append(itemsChanged, item)
-		}
-	}
-	if oldUser.Phone != newUser.Phone {
-		item := GetAccountItemByName("Phone", organization)
-		if !userVisible(isAdmin, item) {
-			newUser.Phone = oldUser.Phone
-		} else {
-			itemsChanged = append(itemsChanged, item)
-		}
-	}
-	if oldUser.CountryCode != newUser.CountryCode {
-		item := GetAccountItemByName("Country code", organization)
-		if !userVisible(isAdmin, item) {
-			newUser.CountryCode = oldUser.CountryCode
 		} else {
 			itemsChanged = append(itemsChanged, item)
 		}
@@ -903,20 +765,6 @@ func CheckPermissionForUpdateUser(oldUser, newUser *User, isAdmin bool, allowDis
 		item := GetAccountItemByName("Balance currency", organization)
 		if !userVisible(isAdmin, item) {
 			newUser.BalanceCurrency = oldUser.BalanceCurrency
-		} else {
-			itemsChanged = append(itemsChanged, item)
-		}
-	}
-
-	oldUserCartJson, _ := json.Marshal(oldUser.Cart)
-	if newUser.Cart == nil {
-		newUser.Cart = []ProductInfo{}
-	}
-	newUserCartJson, _ := json.Marshal(newUser.Cart)
-	if string(oldUserCartJson) != string(newUserCartJson) {
-		item := GetAccountItemByName("Cart", organization)
-		if !userVisible(isAdmin, item) {
-			newUser.Cart = oldUser.Cart
 		} else {
 			itemsChanged = append(itemsChanged, item)
 		}
@@ -1149,21 +997,6 @@ func CheckPermissionForUpdateUser(oldUser, newUser *User, isAdmin bool, allowDis
 	return true, ""
 }
 
-func (user *User) GetCountryCode(countryCode string) string {
-	if countryCode != "" {
-		return countryCode
-	}
-
-	if user != nil && user.CountryCode != "" {
-		return user.CountryCode
-	}
-
-	if org, _ := GetOrganizationByUser(user); org != nil && len(org.CountryCodes) > 0 {
-		return org.CountryCodes[0]
-	}
-	return ""
-}
-
 func (user *User) IsAdminUser() bool {
 	if user == nil {
 		return false
@@ -1206,7 +1039,7 @@ func getAppUserApplication(name string) (*Application, error) {
 }
 
 func (application *Application) IsDynamicClient() bool {
-	return util.InSlice(application.Tags, "dcr") || util.InSlice(application.Tags, cimdTag)
+	return util.InSlice(application.Tags, "dcr") || util.InSlice(application.Tags, "cimd")
 }
 
 func GetAppUserId(application *Application) string {
@@ -1223,123 +1056,6 @@ func GetUserOrAppUser(userId string) (*User, error) {
 		return GetAppUser(userId)
 	}
 	return GetUser(userId)
-}
-
-func setReflectAttr[T any](fieldValue *reflect.Value, fieldString string) error {
-	unmarshalValue := new(T)
-	err := json.Unmarshal([]byte(fieldString), unmarshalValue)
-	if err != nil {
-		return err
-	}
-
-	fvElem := fieldValue
-	fvElem.Set(reflect.ValueOf(*unmarshalValue))
-	return nil
-}
-
-func setEmptyReflectAttr(fieldValue *reflect.Value) bool {
-	switch fieldValue.Kind() {
-	case reflect.Slice:
-		fieldValue.Set(reflect.MakeSlice(fieldValue.Type(), 0, 0))
-	case reflect.Map:
-		fieldValue.Set(reflect.MakeMap(fieldValue.Type()))
-	default:
-		return false
-	}
-
-	return true
-}
-
-func StringArrayToStruct[T any](stringArray [][]string) ([]*T, error) {
-	fieldNames := stringArray[0]
-	excelMap := []map[string]string{}
-	structFieldMap := map[string]int{}
-
-	reflectedStruct := reflect.TypeOf(*new(T))
-	for i := 0; i < reflectedStruct.NumField(); i++ {
-		structFieldMap[strings.ToLower(reflectedStruct.Field(i).Name)] = i
-	}
-
-	for idx, field := range stringArray {
-		if idx == 0 {
-			continue
-		}
-
-		tempMap := map[string]string{}
-		for idx, val := range field {
-			tempMap[fieldNames[idx]] = val
-		}
-		excelMap = append(excelMap, tempMap)
-	}
-
-	instances := []*T{}
-	var err error
-
-	for idx, m := range excelMap {
-		instance := new(T)
-		reflectedInstance := reflect.ValueOf(instance).Elem()
-
-		for k, v := range m {
-			fName := strings.ToLower(strings.ReplaceAll(k, "_", ""))
-			fieldIdx, ok := structFieldMap[fName]
-			if !ok {
-				continue
-			}
-			fv := reflectedInstance.Field(fieldIdx)
-			if !fv.IsValid() {
-				continue
-			}
-			if v == "" || v == "null" || v == "[]" || v == "{}" {
-				setEmptyReflectAttr(&fv)
-				continue
-			}
-			switch fv.Kind() {
-			case reflect.String:
-				fv.SetString(v)
-				continue
-			case reflect.Bool:
-				fv.SetBool(v == "1")
-				continue
-			case reflect.Int:
-				intVal, err := strconv.Atoi(v)
-				if err != nil {
-					return nil, fmt.Errorf("line %d - column %s: %s", idx+1, fName, err.Error())
-				}
-				fv.SetInt(int64(intVal))
-				continue
-			}
-
-			switch fv.Type() {
-			case reflect.TypeOf([]string{}):
-				err = setReflectAttr[[]string](&fv, v)
-			case reflect.TypeOf([]*string{}):
-				err = setReflectAttr[[]*string](&fv, v)
-			case reflect.TypeOf([]*FaceId{}):
-				err = setReflectAttr[[]*FaceId](&fv, v)
-			case reflect.TypeOf([]*MfaProps{}):
-				err = setReflectAttr[[]*MfaProps](&fv, v)
-			case reflect.TypeOf([]*Role{}):
-				err = setReflectAttr[[]*Role](&fv, v)
-			case reflect.TypeOf([]*Permission{}):
-				err = setReflectAttr[[]*Permission](&fv, v)
-			case reflect.TypeOf([]ManagedAccount{}):
-				err = setReflectAttr[[]ManagedAccount](&fv, v)
-			case reflect.TypeOf([]MfaAccount{}):
-				err = setReflectAttr[[]MfaAccount](&fv, v)
-			case reflect.TypeOf([]webauthn.Credential{}):
-				err = setReflectAttr[[]webauthn.Credential](&fv, v)
-			case reflect.TypeOf(map[string]string{}):
-				err = setReflectAttr[map[string]string](&fv, v)
-			}
-
-			if err != nil {
-				return nil, fmt.Errorf("line %d: %s", idx, err.Error())
-			}
-		}
-		instances = append(instances, instance)
-	}
-
-	return instances, nil
 }
 
 func replaceAttributeValue(user *User, value string) []string {
@@ -1364,7 +1080,6 @@ func replaceAttributeValue(user *User, value string) []string {
 	valueList = replaceAttributeValues("$user.displayName", user.DisplayName, valueList)
 	valueList = replaceAttributeValues("$user.email", user.Email, valueList)
 	valueList = replaceAttributeValues("$user.id", user.Id, valueList)
-	valueList = replaceAttributeValues("$user.phone", user.Phone, valueList)
 
 	return valueList
 }
@@ -1413,4 +1128,38 @@ func TriggerWebhookForUser(action string, user *User) {
 	util.SafeGoroutine(func() {
 		AddRecord(record)
 	})
+}
+
+// keepMaskedAccountSecrets keeps the passwords of the managed accounts that come back masked from the console, matched
+// by the account, or by the row when only the username was changed
+func keepMaskedAccountSecrets(user *User, oldUser *User) {
+	for i := range user.ManagedAccounts {
+		account := &user.ManagedAccounts[i]
+		if account.Password != "***" {
+			continue
+		}
+		account.Password = ""
+		for _, oldAccount := range oldUser.ManagedAccounts {
+			if oldAccount.Application == account.Application && oldAccount.Username == account.Username {
+				account.Password = oldAccount.Password
+				break
+			}
+		}
+		if account.Password == "" && i < len(oldUser.ManagedAccounts) && oldUser.ManagedAccounts[i].Application == account.Application {
+			account.Password = oldUser.ManagedAccounts[i].Password
+		}
+	}
+	for i := range user.MfaAccounts {
+		account := &user.MfaAccounts[i]
+		if account.SecretKey != "***" {
+			continue
+		}
+		account.SecretKey = ""
+		for _, oldAccount := range oldUser.MfaAccounts {
+			if oldAccount.AccountName == account.AccountName && oldAccount.Issuer == account.Issuer {
+				account.SecretKey = oldAccount.SecretKey
+				break
+			}
+		}
+	}
 }

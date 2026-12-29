@@ -44,20 +44,7 @@ func (application *Application) GetProviderByCategory(category string) (*Provide
 	return nil, nil
 }
 
-func isProviderItemCountryCodeMatched(providerItem *ProviderItem, countryCode string) bool {
-	if len(providerItem.CountryCodes) == 0 {
-		return true
-	}
-
-	for _, countryCode2 := range providerItem.CountryCodes {
-		if countryCode2 == "" || countryCode2 == "All" || countryCode2 == "all" || countryCode2 == countryCode {
-			return true
-		}
-	}
-	return false
-}
-
-func (application *Application) GetProviderByCategoryAndRule(category string, method string, countryCode string) (*Provider, error) {
+func (application *Application) GetProviderByCategoryAndRule(category string, method string) (*Provider, error) {
 	providers, err := GetProviders(application.Organization)
 	if err != nil {
 		return nil, err
@@ -75,12 +62,6 @@ func (application *Application) GetProviderByCategoryAndRule(category string, me
 	// a row whose rule names the method wins over a generic ("All") row, whatever order they are listed in
 	var fallback *Provider
 	for _, providerItem := range application.Providers {
-		if providerItem.Provider != nil && providerItem.Provider.Category == "SMS" {
-			if !isProviderItemCountryCodeMatched(providerItem, countryCode) {
-				continue
-			}
-		}
-
 		provider, ok := m[providerItem.Name]
 		if !ok {
 			continue
@@ -99,11 +80,7 @@ func (application *Application) GetProviderByCategoryAndRule(category string, me
 }
 
 func (application *Application) GetEmailProvider(method string) (*Provider, error) {
-	return application.GetProviderByCategoryAndRule("Email", method, "All")
-}
-
-func (application *Application) GetSmsProvider(method string, countryCode string) (*Provider, error) {
-	return application.GetProviderByCategoryAndRule("SMS", method, countryCode)
+	return application.GetProviderByCategoryAndRule("Email", method)
 }
 
 func (application *Application) GetStorageProvider() (*Provider, error) {
@@ -114,6 +91,15 @@ func (application *Application) getSignupItem(itemName string) *SignupItem {
 	for _, signupItem := range application.SignupItems {
 		if signupItem.Name == itemName {
 			return signupItem
+		}
+	}
+
+	// upstream's combined items render the email field
+	if itemName == "Email" {
+		for _, combinedName := range []string{"Email or Phone", "Phone or Email"} {
+			if signupItem := application.getSignupItem(combinedName); signupItem != nil {
+				return signupItem
+			}
 		}
 	}
 	return nil
@@ -128,28 +114,8 @@ func (application *Application) IsSignupItemVisible(itemName string) bool {
 	return signupItem.Visible
 }
 
-// getSignupItemForField returns the signup item that renders the "Email" or "Phone"
-// field, which is the combined item when the application uses one.
-func (application *Application) getSignupItemForField(fieldName string) *SignupItem {
-	if signupItem := application.getSignupItem(fieldName); signupItem != nil {
-		return signupItem
-	}
-
-	if fieldName != "Email" && fieldName != "Phone" {
-		return nil
-	}
-
-	for _, itemName := range []string{"Email or Phone", "Phone or Email"} {
-		if signupItem := application.getSignupItem(itemName); signupItem != nil {
-			return signupItem
-		}
-	}
-
-	return nil
-}
-
 func (application *Application) IsSignupFieldVisible(fieldName string) bool {
-	signupItem := application.getSignupItemForField(fieldName)
+	signupItem := application.getSignupItem(fieldName)
 	if signupItem == nil {
 		return false
 	}
@@ -158,7 +124,7 @@ func (application *Application) IsSignupFieldVisible(fieldName string) bool {
 }
 
 func (application *Application) GetSignupFieldRule(fieldName string) string {
-	signupItem := application.getSignupItemForField(fieldName)
+	signupItem := application.getSignupItem(fieldName)
 	if signupItem == nil {
 		return ""
 	}
@@ -239,9 +205,8 @@ var signupItemFields = map[string][]string{
 	"Last name":      {"LastName"},
 	"Password":       {"Password"},
 	"Email":          {"Email", "EmailCode"},
-	"Email or Phone": {"Email", "EmailCode", "Phone", "CountryCode", "PhoneCode"},
-	"Phone or Email": {"Email", "EmailCode", "Phone", "CountryCode", "PhoneCode"},
-	"Phone":          {"Phone", "CountryCode", "PhoneCode"},
+	"Email or Phone": {"Email", "EmailCode"},
+	"Phone or Email": {"Email", "EmailCode"},
 	"Country/Region": {"Region"},
 	"ID card":        {"IdCard"},
 	"Affiliation":    {"Affiliation"},

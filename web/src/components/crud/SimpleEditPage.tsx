@@ -12,6 +12,7 @@ import {TagsInput} from "@/components/common/TagsInput";
 import {CodeEditor} from "@/components/common/CodeEditor";
 import {EditPageShell} from "@/components/crud/EditPageShell";
 import {FormGrid, FormRow} from "@/components/crud/FormRow";
+import NotFoundPage from "@/pages/NotFoundPage";
 import {useEditRecord} from "@/hooks/use-edit-record";
 import {getModeTitleKey, submitEdit, type CasdoorResponse, type EditMode} from "@/lib/crud";
 import * as Setting from "@/lib/setting";
@@ -40,8 +41,8 @@ interface BaseField {
   validate?: (value: any, ctx: Ctx) => string | undefined;
   /**
    * Runs instead of the plain `updateField` when the control changes, for the
-   * fields that have to reset or derive their neighbours (the syncer type
-   * rewriting the table columns, the cert type clearing the SSL credentials...).
+   * fields that have to reset or derive their neighbours (the cert algorithm
+   * clearing the stored key pair...).
    */
   onChange?: (value: any, ctx: Ctx, updateFields: UpdateFields) => void;
 }
@@ -80,6 +81,8 @@ export interface SimpleEditPageProps {
    */
   onAdded?: (record: any, res: CasdoorResponse) => Record<string, any> | undefined;
   transform?: (record: any) => any;
+  /** told the organization of the record, for the pages whose options belong to it */
+  onOwnerChange?: (owner: string) => void;
   /**
    * Last chance to adjust the payload before it is sent. Returning `null` aborts
    * the save, which is how a page rejects a record its own validation refuses.
@@ -105,6 +108,7 @@ export function SimpleEditPage({
   editUrl,
   onAdded,
   transform,
+  onOwnerChange,
   beforeSave,
   extraActions,
   children,
@@ -112,16 +116,28 @@ export function SimpleEditPage({
   const navigate = useNavigate();
   const [saving, setSaving] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
-  const {record, updateField, updateFields, loading, denied, mode, setMode, reload} = useEditRecord<any>({fetch, transform, deps});
+  const {record, updateField, updateFields, loading, notFound, denied, mode, setMode, reload} = useEditRecord<any>({fetch, transform, deps});
   const savedIdentity = React.useRef<{owner: any; name: any} | null>(null);
+  /** the values a change of organization replaced, as they were under the saved one */
+  const ownerCleared = React.useRef<Record<string, any>>({});
 
   React.useEffect(() => {
     savedIdentity.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
+  React.useEffect(() => {
+    if (record?.owner) {
+      onOwnerChange?.(record.owner);
+    }
+  }, [record?.owner, onOwnerChange]);
+
   if (denied) {
     return <UnauthorizedPage />;
+  }
+
+  if (notFound) {
+    return <NotFoundPage />;
   }
 
   if (loading || record === null) {
@@ -192,7 +208,8 @@ export function SimpleEditPage({
         }
         const next = editUrl ? editUrl({...record, ...patch}) : null;
         if (next && next !== Setting.getRoutePath()) {
-          navigate(next, {replace: true});
+          // the new URL remounts the page, which has to know where to return to
+          navigate(next, {replace: true, state: {backTo}});
         } else if (isAdd) {
           // the server fills in what the form could not know: generated ids and
           // secrets, computed prices, defaults taken from the organization
@@ -203,11 +220,19 @@ export function SimpleEditPage({
       onFailed: () => {
         // the antd pages put the name back when the backend rejects the save
         if (!isAdd && savedIdentity.current) {
-          updateFields(savedIdentity.current);
+          const moved = record.owner !== savedIdentity.current.owner;
+          updateFields({...(moved ? ownerCleared.current : {}), ...savedIdentity.current});
         }
       },
     });
     setSaving(false);
+  };
+
+  const updateOwnerFields = (patch: Record<string, any>) => {
+    if (record.owner === savedIdentity.current?.owner) {
+      ownerCleared.current = Object.fromEntries(Object.keys(patch).map((key) => [key, record[key]]));
+    }
+    updateFields(patch);
   };
 
   const renderField = (field: EditField) => {
@@ -227,7 +252,7 @@ export function SimpleEditPage({
         });
       }
       if (field.onChange) {
-        field.onChange(next, ctx, updateFields);
+        field.onChange(next, ctx, field.name === "owner" ? updateOwnerFields : updateFields);
       } else {
         updateField(field.name, next);
       }

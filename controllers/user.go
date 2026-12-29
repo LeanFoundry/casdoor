@@ -18,13 +18,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/beego/beego/v2/core/utils/pagination"
 	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/object"
 	"github.com/casdoor/casdoor/util"
-	"github.com/xorm-io/builder"
 )
 
 // GetGlobalUsers
@@ -52,7 +52,6 @@ func (c *ApiController) GetGlobalUsers() {
 			return
 		}
 
-		c.maskPersonalInfo(users...)
 		c.ResponseOk(users)
 	} else {
 		limit := util.ParseInt(limit)
@@ -75,7 +74,6 @@ func (c *ApiController) GetGlobalUsers() {
 			return
 		}
 
-		c.maskPersonalInfo(users...)
 		c.ResponseOk(users, paginator.Nums())
 	}
 }
@@ -88,11 +86,6 @@ func (c *ApiController) GetGlobalUsers() {
 // @Success 200 {array} object.User The Response object
 // @router /get-users [get]
 func (c *ApiController) GetUsers() {
-	if scope := c.getDelegatedScope(); scope != nil {
-		c.getDelegatedUsers(scope)
-		return
-	}
-
 	owner := c.Ctx.Input.Query("owner")
 	groupName := c.Ctx.Input.Query("groupName")
 	limit := c.Ctx.Input.Query("pageSize")
@@ -109,7 +102,6 @@ func (c *ApiController) GetUsers() {
 				c.ResponseError(err.Error())
 				return
 			}
-			c.maskPersonalInfo(users...)
 			c.ResponseOk(users)
 			return
 		}
@@ -120,7 +112,6 @@ func (c *ApiController) GetUsers() {
 			return
 		}
 
-		c.maskPersonalInfo(users...)
 		c.ResponseOk(users)
 	} else {
 		limit := util.ParseInt(limit)
@@ -143,7 +134,6 @@ func (c *ApiController) GetUsers() {
 			return
 		}
 
-		c.maskPersonalInfo(users...)
 		c.ResponseOk(users, paginator.Nums())
 	}
 }
@@ -155,14 +145,12 @@ func (c *ApiController) GetUsers() {
 // @Param   id     query    string  false        "The id ( owner/name ) of the user"
 // @Param   owner  query    string  false        "The owner of the user"
 // @Param   email  query    string  false 	     "The email of the user"
-// @Param   phone  query    string  false 	     "The phone of the user"
 // @Param   userId query    string  false 	     "The userId of the user"
 // @Success 200 {object} object.User The Response object
 // @router /get-user [get]
 func (c *ApiController) GetUser() {
 	id := c.Ctx.Input.Query("id")
 	email := c.Ctx.Input.Query("email")
-	phone := c.Ctx.Input.Query("phone")
 	userId := c.Ctx.Input.Query("userId")
 	owner := c.Ctx.Input.Query("owner")
 	var err error
@@ -186,8 +174,6 @@ func (c *ApiController) GetUser() {
 		switch {
 		case email != "":
 			user, err = object.GetUserByEmailOnly(email)
-		case phone != "":
-			user, err = object.GetUserByPhoneOnly(phone)
 		case userId != "":
 			user, err = object.GetUserByUserIdOnly(userId)
 		}
@@ -199,8 +185,6 @@ func (c *ApiController) GetUser() {
 		switch {
 		case email != "":
 			user, err = object.GetUserByEmail(owner, email)
-		case phone != "":
-			user, err = object.GetUserByPhone(owner, phone)
 		case userId != "":
 			user = userFromUserId
 		default:
@@ -213,7 +197,6 @@ func (c *ApiController) GetUser() {
 		return
 	}
 
-	isDelegatedAdmin := c.getDelegatedScope().CanManageUser(user)
 	var organization *object.Organization
 	if user != nil {
 		organization, err = object.GetOrganizationByUser(user)
@@ -226,7 +209,7 @@ func (c *ApiController) GetUser() {
 			return
 		}
 
-		if !organization.IsProfilePublic && !isDelegatedAdmin {
+		if !organization.IsProfilePublic {
 			requestUserId := c.GetSessionUsername()
 			var hasPermission bool
 			hasPermission, err = object.CheckUserPermission(requestUserId, user.GetId(), true, c.GetAcceptLanguage())
@@ -247,8 +230,8 @@ func (c *ApiController) GetUser() {
 		return
 	}
 
-	isAdmin := c.IsAdminOf(user) || isDelegatedAdmin
-	isAdminOrSelf := c.IsAdminOrSelf(user) || isDelegatedAdmin
+	isAdmin := c.IsAdminOf(user)
+	isAdminOrSelf := c.IsAdminOrSelf(user)
 	user, err = object.GetMaskedUser(user, isAdminOrSelf)
 	if err != nil {
 		c.ResponseError(err.Error())
@@ -263,7 +246,6 @@ func (c *ApiController) GetUser() {
 		}
 	}
 
-	c.maskPersonalInfo(user)
 	c.ResponseOk(user)
 }
 
@@ -335,33 +317,24 @@ func (c *ApiController) UpdateUser() {
 	}
 
 	if columnsStr != "" {
-		mergedUser := *oldUser
-		if err = json.Unmarshal(c.Ctx.Input.RequestBody, &mergedUser); err != nil {
+		// loaded again because decoding into a copy of oldUser would change the slices and maps of oldUser too
+		mergedUser, err := object.GetUser(id)
+		if err != nil {
 			c.ResponseError(err.Error())
 			return
 		}
-		user = mergedUser
-	}
-
-	// a console form showing the masked phone, email and ID card sends them back unchanged
-	object.RestoreMaskedPersonalInfo(&user, oldUser)
-
-	isDelegatedAdmin := false
-	if scope := c.getDelegatedScope(); scope != nil {
-		if c.isSessionUser(oldUser) {
-			// a delegated admin changes their own account like any user, the body must describe that account
-			if user.Owner != oldUser.Owner || user.Name != oldUser.Name {
-				c.ResponseError(c.T("auth:Unauthorized operation"))
-				return
-			}
-		} else {
-			if err = c.checkDelegatedUserUpdate(scope, oldUser, &user, columnsStr); err != nil {
-				c.ResponseError(err.Error())
-				return
-			}
-			isDelegatedAdmin = true
+		if mergedUser == nil {
+			c.ResponseError(fmt.Sprintf(c.T("general:The user: %s doesn't exist"), id))
+			return
 		}
+		if err = unmarshalOver(c.Ctx.Input.RequestBody, mergedUser); err != nil {
+			c.ResponseError(err.Error())
+			return
+		}
+		user = *mergedUser
 	}
+
+	// a console form showing the masked email and ID card sends them back unchanged
 
 	if oldUser.Owner == "built-in" && oldUser.Name == "admin" && (user.Owner != "built-in" || user.Name != "admin") {
 		c.ResponseError(c.T("auth:Unauthorized operation"))
@@ -378,16 +351,6 @@ func (c *ApiController) UpdateUser() {
 		return
 	}
 
-	if user.MfaPhoneEnabled && user.Phone == "" {
-		c.ResponseError(c.T("user:MFA phone is enabled but phone number is empty"))
-		return
-	}
-
-	if err = object.CheckUserSod(oldUser, &user, c.GetAcceptLanguage()); err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
 	if msg := object.CheckUpdateUser(oldUser, &user, c.GetAcceptLanguage()); msg != "" {
 		c.ResponseError(msg)
 		return
@@ -398,7 +361,7 @@ func (c *ApiController) UpdateUser() {
 		user.Name = strings.ToLower(user.Name)
 	}
 
-	isAdmin := c.IsAdmin() || isDelegatedAdmin
+	isAdmin := c.IsAdmin()
 	allowDisplayNameEmpty := c.Ctx.Input.Query("allowEmpty") != ""
 	if pass, err := object.CheckPermissionForUpdateUser(oldUser, &user, isAdmin, allowDisplayNameEmpty, c.GetAcceptLanguage()); !pass {
 		c.ResponseError(err)
@@ -408,7 +371,11 @@ func (c *ApiController) UpdateUser() {
 	columns := []string{}
 	if columnsStr != "" {
 		for _, col := range strings.Split(columnsStr, ",") {
-			columns = append(columns, util.CamelToSnakeCase(col))
+			// these columns are named as in JSON
+			if col != "managedAccounts" && col != "mfaAccounts" {
+				col = util.CamelToSnakeCase(col)
+			}
+			columns = append(columns, col)
 		}
 		if !isAdmin {
 			columns = object.FilterUserSelfColumns(columns)
@@ -463,21 +430,22 @@ func (c *ApiController) UpdateUser() {
 			return
 		}
 
-		user.UpdateUserPassword(organization)
+		if err = user.UpdateUserPassword(organization); err != nil {
+			c.ResponseError(err.Error())
+			return
+		}
+		user.MfaRememberDeadline = ""
+		user.MfaRememberSecret = ""
 		user.LastChangePasswordTime = util.GetCurrentTime()
 		user.NeedUpdatePassword = isAdmin && user.NeedUpdatePassword && (util.InSlice(columns, "need_update_password") || !oldUser.NeedUpdatePassword)
 		if len(columns) == 0 {
 			columns = object.GetDefaultUserUpdateColumns(isAdmin)
 		}
-		columns = append(columns, "password", "password_salt", "password_type", "last_change_password_time", "need_update_password")
+		columns = append(columns, "password", "password_salt", "password_type", "last_change_password_time", "need_update_password", "mfa_remember_deadline", "mfa_remember_secret")
 		isPasswordChanged = true
 	}
 
-	// a delegated admin writes the admin columns but, unlike an admin, can't list the accounts merged into the user
-	if isDelegatedAdmin && len(columns) == 0 {
-		columns = object.GetDefaultUserUpdateColumns(true)
-	}
-	affected, err := object.UpdateUser(id, &user, columns, isAdmin && !isDelegatedAdmin)
+	affected, err := object.UpdateUser(id, &user, columns, isAdmin)
 	if err != nil {
 		c.ResponseError(err.Error())
 		return
@@ -497,16 +465,36 @@ func (c *ApiController) UpdateUser() {
 		}
 	}
 
-	if affected {
-		err = object.UpdateUserToOriginalDatabase(&user)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
+	c.Data["json"] = wrapActionResponse(affected)
+	c.ServeJSON()
+}
+
+// unmarshalOver decodes body over user. The slices, maps and pointers the body contains are emptied first: decoding
+// into them would reuse their elements, which gives a new element the values of the one it takes the place of.
+func unmarshalOver(body []byte, user *object.User) error {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(body, &keys); err != nil {
+		return err
+	}
+
+	value := reflect.ValueOf(user).Elem()
+	for i := 0; i < value.NumField(); i++ {
+		switch value.Field(i).Kind() {
+		case reflect.Slice, reflect.Map, reflect.Ptr:
+		default:
+			continue
+		}
+
+		name, _, _ := strings.Cut(value.Type().Field(i).Tag.Get("json"), ",")
+		for key := range keys {
+			if strings.EqualFold(key, name) {
+				value.Field(i).SetZero()
+				break
+			}
 		}
 	}
 
-	c.Data["json"] = wrapActionResponse(affected)
-	c.ServeJSON()
+	return json.Unmarshal(body, user)
 }
 
 // AddUser
@@ -527,13 +515,6 @@ func (c *ApiController) AddUser() {
 	if err := checkQuotaForUser(); err != nil {
 		c.ResponseError(err.Error())
 		return
-	}
-
-	if scope := c.getDelegatedScope(); scope != nil {
-		if err = c.checkDelegatedUserAdd(scope, &user); err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
 	}
 
 	emptyUser := object.User{}
@@ -578,19 +559,6 @@ func (c *ApiController) DeleteUser() {
 		return
 	}
 
-	if scope := c.getDelegatedScope(); scope != nil {
-		storedUser, err := object.GetUser(util.GetId(user.Owner, user.Name))
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		if !scope.CanManageUser(storedUser) {
-			c.ResponseError(c.T("auth:Unauthorized operation"))
-			return
-		}
-		user = *storedUser
-	}
-
 	c.Data["json"] = wrapActionResponse(object.DeleteUser(&user))
 	c.ServeJSON()
 }
@@ -598,7 +566,7 @@ func (c *ApiController) DeleteUser() {
 // GetEmailAndPhone
 // @Title GetEmailAndPhone
 // @Tag User API
-// @Description get email and phone by username
+// @Description get the email of a username, masked unless the email itself was typed
 // @Param   username    formData   string  true        "The username of the user"
 // @Param   organization    formData   string  true        "The organization of the user"
 // @Success 200 {object} controllers.Response The Response object
@@ -624,32 +592,20 @@ func (c *ApiController) GetEmailAndPhone() {
 		return
 	}
 
-	err = object.CheckLdapPasswordForget(user)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
 	respUser := object.User{Name: user.Name}
 	var contentType string
-	// object.GetUserByFields() looks the user up after trimming the input, lowering
-	// the email and converting an E.164 phone to its national number, so the same
-	// normalization is needed here. Otherwise an input like "Abc@abc.com" finds the
+	// object.GetUserByFields() looks the user up after trimming the input and lowering
+	// the email, so the same normalization is needed here. Otherwise an input like "Abc@abc.com" finds the
 	// user but matches none of the cases below, and the response carries neither a
 	// content type nor a destination to send the verification code to.
 	username = strings.TrimSpace(username)
-	nationalPhone, _ := util.ParseE164Phone(username)
 	switch {
 	case user.Email != "" && strings.EqualFold(username, user.Email):
 		contentType = "email"
 		respUser.Email = user.Email
-	case user.Phone != "" && nationalPhone == user.Phone:
-		contentType = "phone"
-		respUser.Phone = user.Phone
 	case strings.EqualFold(username, user.Name):
 		contentType = "username"
 		respUser.Email = util.GetMaskedEmail(user.Email)
-		respUser.Phone = util.GetMaskedPhone(user.Phone)
 	}
 
 	c.ResponseOk(respUser, contentType)
@@ -724,19 +680,15 @@ func (c *ApiController) SetPassword() {
 		return
 	}
 
-	scope := c.getDelegatedScope()
-	isDelegatedAdmin := code == "" && scope.CanManageUser(user) && scope.Can(object.DelegatedActionPasswords)
 	requestUserId := c.GetSessionUsername()
 	if requestUserId == "" && code == "" {
 		c.ResponseError(c.T("general:Please login first"), "Please login first")
 		return
 	} else if code == "" {
-		if !isDelegatedAdmin {
-			hasPermission, err := object.CheckUserPermission(requestUserId, userId, true, c.GetAcceptLanguage())
-			if !hasPermission {
-				c.ResponseError(err.Error())
-				return
-			}
+		hasPermission, err := object.CheckUserPermission(requestUserId, userId, true, c.GetAcceptLanguage())
+		if !hasPermission {
+			c.ResponseError(err.Error())
+			return
 		}
 	} else {
 		if code != c.GetSession("verifiedCode") {
@@ -759,16 +711,7 @@ func (c *ApiController) SetPassword() {
 		return
 	}
 
-	// code != "" means the request comes from the forgot-password flow
-	if code != "" {
-		err = object.CheckLdapPasswordForget(targetUser)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-	}
-
-	isAdmin := c.IsAdmin() || isDelegatedAdmin
+	isAdmin := c.IsAdmin()
 	if isAdmin {
 		if oldPassword != "" {
 			err = object.CheckPassword(targetUser, oldPassword, c.GetAcceptLanguage())
@@ -778,12 +721,8 @@ func (c *ApiController) SetPassword() {
 			}
 		}
 	} else if code == "" {
-		if targetUser.Password != "" || user.Ldap != "" {
-			if user.Ldap == "" {
-				err = object.CheckPassword(targetUser, oldPassword, c.GetAcceptLanguage())
-			} else {
-				err = object.CheckLdapUserPassword(targetUser, oldPassword, c.GetAcceptLanguage())
-			}
+		if targetUser.Password != "" {
+			err = object.CheckPassword(targetUser, oldPassword, c.GetAcceptLanguage())
 			if err != nil {
 				c.ResponseError(err.Error())
 				return
@@ -838,19 +777,16 @@ func (c *ApiController) SetPassword() {
 	}
 
 	targetUser.Password = newPassword
-	targetUser.UpdateUserPassword(organization)
+	if err = targetUser.UpdateUserPassword(organization); err != nil {
+		c.ResponseError(err.Error())
+		return
+	}
+	targetUser.MfaRememberDeadline = ""
+	targetUser.MfaRememberSecret = ""
 	targetUser.NeedUpdatePassword = false
 	targetUser.LastChangePasswordTime = util.GetCurrentTime()
 
-	if user.Ldap == "" {
-		_, err = object.UpdateUser(userId, targetUser, []string{"password", "password_salt", "need_update_password", "password_type", "last_change_password_time"}, false)
-	} else {
-		if isAdmin {
-			err = object.ResetLdapPassword(targetUser, "", newPassword, c.GetAcceptLanguage())
-		} else {
-			err = object.ResetLdapPassword(targetUser, oldPassword, newPassword, c.GetAcceptLanguage())
-		}
-	}
+	_, err = object.UpdateUser(userId, targetUser, []string{"password", "password_salt", "need_update_password", "password_type", "last_change_password_time", "mfa_remember_deadline", "mfa_remember_secret"}, false)
 
 	if err != nil {
 		c.ResponseError(err.Error())
@@ -948,11 +884,7 @@ func (c *ApiController) CheckUserPassword() {
 		return
 	}
 
-	/*
-	 * Verified password with user as subject, if field ldap not empty,
-	 * then `isPasswordWithLdapEnabled` is true
-	 */
-	_, err = object.CheckUserPassword(user.Owner, user.Name, user.Password, c.GetAcceptLanguage(), false, false, user.Ldap != "")
+	_, err = object.CheckUserPassword(user.Owner, user.Name, user.Password, c.GetAcceptLanguage())
 	if err != nil {
 		c.ResponseError(err.Error())
 	} else {
@@ -976,21 +908,12 @@ func (c *ApiController) GetSortedUsers() {
 
 	var users []*object.User
 	var err error
-	if scope := c.getDelegatedScope(); scope != nil {
-		if !util.FilterSQLIdentifier(sorter) {
-			c.ResponseError(fmt.Sprintf("invalid sorter field: %s", sorter))
-			return
-		}
-		users, err = object.GetMaskedUsers(scope.GetScopedUsers(0, limit, "", "", sorter, "descend", ""))
-	} else {
-		users, err = object.GetMaskedUsers(object.GetSortedUsers(owner, sorter, limit))
-	}
+	users, err = object.GetMaskedUsers(object.GetSortedUsers(owner, sorter, limit))
 	if err != nil {
 		c.ResponseError(err.Error())
 		return
 	}
 
-	c.maskPersonalInfo(users...)
 	c.ResponseOk(users)
 }
 
@@ -1008,13 +931,7 @@ func (c *ApiController) GetUserCount() {
 
 	var count int64
 	var err error
-	if scope := c.getDelegatedScope(); scope != nil {
-		var cond builder.Cond
-		if isOnline != "" {
-			cond = builder.Eq{"is_online": util.ParseInt(isOnline)}
-		}
-		count, err = scope.GetScopedUserCount("", "", "", cond)
-	} else if isOnline == "" {
+	if isOnline == "" {
 		count, err = object.GetUserCount(owner, "", "", "")
 	} else {
 		count, err = object.GetOnlineUserCount(owner, util.ParseInt(isOnline))
@@ -1041,23 +958,9 @@ func (c *ApiController) RemoveUserFromGroup() {
 		c.ResponseError(fmt.Sprintf(c.T("auth:The organization: %s does not exist"), owner))
 		return
 	}
-	isDelegatedAdmin := false
-	if scope := c.getDelegatedScope(); scope != nil {
-		user, err := object.GetUser(util.GetId(owner, name))
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		groupId := util.GetId(owner, groupName)
-		if !scope.CanManageUser(user) || !scope.HasGroup(groupId) || !scope.CheckGroupChange(user.Groups, util.DeleteVal(append([]string{}, user.Groups...), groupId)) {
-			c.ResponseError(c.T("enterprise:A delegated admin can only put users in the groups they administer"))
-			return
-		}
-		isDelegatedAdmin = true
-	}
 
 	item := object.GetAccountItemForUpdate("Groups", organization)
-	res, msg := object.CheckAccountItemModifyRule(item, c.IsAdmin() || isDelegatedAdmin, c.GetAcceptLanguage())
+	res, msg := object.CheckAccountItemModifyRule(item, c.IsAdmin(), c.GetAcceptLanguage())
 	if !res {
 		c.ResponseError(msg)
 		return
@@ -1138,157 +1041,4 @@ func (c *ApiController) ExitImpersonateUser() {
 	}
 	c.Ctx.SetCookie("impersonateUser", "", -1, "/")
 	c.ResponseOk()
-}
-
-// VerifyIdentification
-// @Title VerifyIdentification
-// @Tag User API
-// @Description verify user's real identity using ID Verification provider
-// @Param   owner     query    string  false  "The owner of the user (optional, defaults to logged-in user)"
-// @Param   name      query    string  false  "The name of the user (optional, defaults to logged-in user)"
-// @Param   provider  query    string  false  "The name of the ID Verification provider (optional, auto-selected if not provided)"
-// @Success 200 {object} controllers.Response The Response object
-// @router /verify-identification [post]
-func (c *ApiController) VerifyIdentification() {
-	owner := c.Ctx.Input.Query("owner")
-	name := c.Ctx.Input.Query("name")
-	providerName := c.Ctx.Input.Query("provider")
-
-	// If user not specified, use logged-in user
-	if owner == "" || name == "" {
-		loggedInUser := c.GetSessionUsername()
-		if loggedInUser == "" {
-			c.ResponseError(c.T("general:Please login first"))
-			return
-		}
-		var err error
-		owner, name, err = util.GetOwnerAndNameFromIdWithError(loggedInUser)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-	} else {
-		// If user is specified, check if current user has permission to verify other users
-		// Only admins can verify other users
-		loggedInUser := c.GetSessionUsername()
-		if loggedInUser != util.GetId(owner, name) && !c.IsAdmin() {
-			c.ResponseError(c.T("auth:Unauthorized operation"))
-			return
-		}
-	}
-
-	user, err := object.GetUser(util.GetId(owner, name))
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	if user == nil {
-		c.ResponseError(fmt.Sprintf(c.T("general:The user: %s doesn't exist"), util.GetId(owner, name)))
-		return
-	}
-
-	if user.IdCard == "" || user.IdCardType == "" || user.RealName == "" {
-		c.ResponseError(c.T("user:ID card information and real name are required"))
-		return
-	}
-
-	if user.IsVerified {
-		c.ResponseError(c.T("user:User is already verified"))
-		return
-	}
-
-	var provider *object.Provider
-	// If provider not specified, find suitable IDV provider from user's application
-	if providerName == "" {
-		application, err := object.GetApplicationByUser(user)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-
-		if application == nil {
-			c.ResponseError(c.T("user:No application found for user"))
-			return
-		}
-
-		// Find IDV provider from application
-		idvProvider, err := object.GetIdvProviderByApplication(util.GetId(application.Owner, application.Name), "false", c.GetAcceptLanguage())
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-
-		if idvProvider == nil {
-			c.ResponseError(c.T("provider:No ID Verification provider configured"))
-			return
-		}
-		provider = idvProvider
-	} else {
-		provider, err = object.GetProvider(providerName)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-
-		if provider == nil {
-			c.ResponseError(fmt.Sprintf(c.T("auth:The provider: %s does not exist"), providerName))
-			return
-		}
-
-		if provider.Category != "ID Verification" {
-			c.ResponseError(c.T("provider:Provider is not an ID Verification provider"))
-			return
-		}
-
-		if !isProviderVisibleToUser(provider, user) {
-			c.ResponseError(c.T("auth:Unauthorized operation"))
-			return
-		}
-	}
-
-	var verified bool
-	if provider.Type == object.ProviderTypePlugin {
-		pluginProvider, err := object.GetPluginIdvProvider(provider, user.Phone)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		verified, err = pluginProvider.VerifyIdentity(user.IdCardType, user.IdCard, user.RealName)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		if !verified && pluginProvider.GetReason() != "" {
-			c.ResponseError(c.T("user:Identity verification failed") + ": " + pluginProvider.GetReason())
-			return
-		}
-	} else {
-		idvProvider := object.GetIdvProviderFromProvider(provider)
-		if idvProvider == nil {
-			c.ResponseError(c.T("provider:Failed to initialize ID Verification provider"))
-			return
-		}
-
-		verified, err = idvProvider.VerifyIdentity(user.IdCardType, user.IdCard, user.RealName)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-	}
-
-	if !verified {
-		c.ResponseError(c.T("user:Identity verification failed"))
-		return
-	}
-
-	// Set IsVerified to true upon successful verification
-	user.IsVerified = true
-	_, err = object.UpdateUser(user.GetId(), user, []string{"is_verified"}, false)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	c.ResponseOk(user.RealName)
 }

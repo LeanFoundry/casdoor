@@ -23,7 +23,6 @@ import (
 type VerificationForm struct {
 	Dest          string `form:"dest"`
 	Type          string `form:"type"`
-	CountryCode   string `form:"countryCode"`
 	ApplicationId string `form:"applicationId"`
 	Method        string `form:"method"`
 	CheckUser     string `form:"checkUser"`

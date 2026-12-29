@@ -15,7 +15,7 @@ export function ConsoleDisabledPage() {
       <div className="text-6xl font-semibold tracking-tight text-muted-foreground">403</div>
       <h1 className="text-xl font-semibold">{i18next.t("general:Unauthorized")}</h1>
       <p className="max-w-xl text-muted-foreground">
-        {i18next.t("organization:The Casdoor console is disabled for the regular users of this organization")}
+        {i18next.t("organization:The console is disabled for the regular users of this organization")}
       </p>
       <Button onClick={logout}>{i18next.t("account:Logout")}</Button>
     </div>

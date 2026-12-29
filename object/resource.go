@@ -41,6 +41,11 @@ type Resource struct {
 }
 
 func GetResourceCount(owner, user, field, value string) (int64, error) {
+	if owner == "built-in" || owner == "" {
+		owner = ""
+		user = ""
+	}
+
 	session := GetSession(owner, -1, -1, field, value, "", "")
 	return session.Count(&Resource{User: user})
 }

@@ -25,8 +25,7 @@ interface MapTableProps {
 }
 
 /**
- * Edits a `map[string]string` column (user/group/product properties, LDAP
- * custom attributes, provider HTTP headers) as a two-column table.
+ * Edits a `map[string]string` column (user/group properties) as a two-column table.
  *
  * The rows are kept here rather than rebuilt from the map on every render: a
  * map cannot hold a new row whose key is still empty, or two rows whose keys

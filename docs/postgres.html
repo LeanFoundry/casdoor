@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minimal Postgres</title>
+<style>
+:root { --bg:#fbfbfa; --fg:#1d1f21; --muted:#5f6670; --line:#e2e4e8; --card:#fff; --accent:#2f6feb; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; --code:#f2f3f5; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1115; --fg:#e6e8eb; --muted:#9aa3ad; --line:#2a2f37; --card:#161a20; --accent:#6ea0ff; --ok:#4ac26b; --warn:#d4a72c; --bad:#ff6b6b; --code:#1d2229; } }
+:root[data-theme="dark"] { --bg:#0f1115; --fg:#e6e8eb; --muted:#9aa3ad; --line:#2a2f37; --card:#161a20; --accent:#6ea0ff; --ok:#4ac26b; --warn:#d4a72c; --bad:#ff6b6b; --code:#1d2229; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:900px; margin:0 auto; padding:32px 16px 64px; }
+h1 { font-size:28px; margin:0 0 4px; }
+h2 { font-size:19px; margin:36px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+h3 { font-size:15px; margin:20px 0 6px; }
+p.sub { color:var(--muted); margin:0 0 20px; }
+code, pre { font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:var(--code); border-radius:4px; }
+code { padding:1px 5px; overflow-wrap:anywhere; }
+pre { padding:12px 14px; overflow-x:auto; }
+table { width:100%; border-collapse:collapse; margin:8px 0; font-size:14px; }
+th, td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-weight:600; }
+.wrap { overflow-x:auto; }
+td:first-child code, td:last-child code { white-space:nowrap; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:12px 0; }
+.ask { border-left:4px solid var(--warn); }
+.ok { color:var(--ok); font-weight:600; } .warn { color:var(--warn); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+.tag { display:inline-block; font-size:12px; font-weight:600; padding:0 6px; border-radius:4px; border:1px solid var(--line); color:var(--muted); }
+ul, ol { padding-left:22px; } li { margin:3px 0; }
+a { color:var(--accent); }
+h2[id], h3[id] { scroll-margin-top:16px; }
+/* collapsible left nav: open by default from 1200px, closed below; the checkbox flips the default */
+.navt { position:absolute; opacity:0; pointer-events:none; }
+.navbtn { position:fixed; top:12px; left:12px; z-index:30; width:36px; height:36px; display:grid; place-items:center; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer; font-size:18px; line-height:1; }
+.navbtn:hover { border-color:var(--accent); }
+.navt:focus-visible + .navbtn { outline:2px solid var(--accent); outline-offset:2px; }
+nav.toc { position:fixed; top:0; bottom:0; left:0; z-index:20; width:250px; overflow-y:auto; padding:60px 10px 24px 14px; background:var(--card); border-right:1px solid var(--line); font-size:14px; transition:transform .2s ease; }
+nav.toc b { display:block; padding:0 8px 6px; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+nav.toc a { display:block; padding:3px 8px; border-radius:4px; color:var(--fg); text-decoration:none; }
+nav.toc a:hover { background:var(--code); }
+nav.toc a.sub { padding-left:22px; color:var(--muted); font-size:13px; }
+@media (min-width:1200px) {
+  .navt:checked ~ nav.toc { transform:translateX(-100%); }
+  .navt:not(:checked) ~ main { margin-left:max(266px, calc((100vw - 900px) / 2)); }
+}
+@media (max-width:1199px) {
+  main { padding-top:60px; }
+  nav.toc { transform:translateX(-100%); box-shadow:0 0 24px rgba(0,0,0,.25); }
+  .navt:checked ~ nav.toc { transform:none; }
+}
+@media (prefers-reduced-motion: reduce) { nav.toc { transition:none; } }
+td.n, th.n { text-align:right; white-space:nowrap; }
+nav.toc .pages { margin:0 0 14px; padding-bottom:10px; border-bottom:1px solid var(--line); }
+nav.toc .pages a.cur { font-weight:600; background:var(--code); }
+ol.steps > li { margin:6px 0; }
+</style>
+</head>
+<body>
+<input type="checkbox" id="navt" class="navt" aria-label="Show or hide contents">
+<label for="navt" class="navbtn" title="Contents" aria-hidden="true">&#9776;</label>
+<nav class="toc" aria-label="Contents">
+<b>Pages</b>
+<div class="pages">
+<a href="deploy.html">Deploy</a>
+<a class="cur" aria-current="page" href="postgres.html">Minimal Postgres</a>
+<a href="resource-comparison.html">Zitadel vs Casdoor</a>
+</div>
+<b>Contents</b>
+<a href="#files">Files</a>
+<a href="#casdoor">Use with Casdoor</a>
+<a href="#pgbouncer">PgBouncer</a>
+<a href="#memory">Memory settings</a>
+<a href="#access">Access rules</a>
+<a href="#checked">Checked</a>
+<a href="#measured">Memory, measured</a>
+<a href="#tasks">Common tasks</a>
+<a href="#limits">Not covered</a>
+</nav>
+<script>
+// narrow screens: close the overlay nav after following a link
+document.querySelectorAll('nav.toc a').forEach(a => a.addEventListener('click', () => {
+  if (matchMedia('(max-width:1199px)').matches) document.getElementById('navt').checked = false;
+}));
+</script>
+<main>
+<h1>Minimal Postgres</h1>
+<p class="sub">One PostgreSQL 17 with PgBouncer in the same container, for Casdoor and a few more small apps, tuned for memory and locked down per app · <code>tiny/postgres/</code> · the server is set up like the tiny-k8s <code>platform</code> Postgres: on a tiny-k8s host use that one, this copy is for hosts without it · 2026-11-11</p>
+
+<div class="card"><b>Summary.</b> Nine server settings and a 128 MiB cap keep Postgres at about 20 MiB of its own memory idle and ~55 MiB under load, plus 4–9 MiB per open connection. PgBouncer (3.5 MiB) holds at most 5 server connections per app and closes idle ones after a minute, so Casdoor needs no pool cap through it. Each app gets a role that can reach only its own database. The superuser can't log in over the network at all.</div>
+
+<h2 id="files">Files</h2>
+<div class="wrap"><table>
+<tr><th>Path (under <code>tiny/postgres/</code>)</th><th>Role</th></tr>
+<tr><td><code>compose.yaml</code></td><td>builds the image, settings on the command line, <code>mem_limit: 128m</code>, healthcheck; Postgres on <code>PG_BIND:PG_PORT</code>, PgBouncer on <code>PG_BIND:PGB_PORT</code></td></tr>
+<tr><td><code>Dockerfile</code></td><td><code>postgres:17-alpine</code> plus Alpine's <code>pgbouncer</code> and <code>tini</code></td></tr>
+<tr><td><code>pg-with-bouncer</code></td><td>entrypoint under <code>tini</code>: Postgres, then PgBouncer; stops both together</td></tr>
+<tr><td><code>pgbouncer.ini</code>, <code>pgbouncer-hba.conf</code></td><td>pooling settings; who may connect to PgBouncer</td></tr>
+<tr><td><code>pgb-sync</code></td><td>copies the app roles' SCRAM secrets into PgBouncer's auth file and reloads it</td></tr>
+<tr><td><code>pg_hba.conf</code></td><td>who may connect to Postgres, and how</td></tr>
+<tr><td><code>pg-newdb &lt;name&gt; [namespace] [--rotate]</code></td><td>role and database for one app, then <code>pgb-sync</code>; password to <code>secrets/pg-&lt;name&gt;.secret</code> (mode 600), reused on a re-run unless <code>--rotate</code>; with a namespace also the Kubernetes Secret <code>pg-&lt;name&gt;</code>, port = <code>PGB_PORT</code></td></tr>
+<tr><td><code>.env</code> (from <code>.env.example</code>)</td><td><code>POSTGRES_SUPERUSER_PASSWORD</code>, <code>PG_BIND</code>, <code>PG_PORT</code>, <code>PGB_PORT</code></td></tr>
+<tr><td><code>data/</code></td><td>data directory (bind mount)</td></tr>
+</table></div>
+<p><code>.env</code>, <code>data/</code> and <code>secrets/</code> are git-ignored.</p>
+
+<h2 id="casdoor">Use with Casdoor</h2>
+<pre>cd tiny/postgres
+cp .env.example .env &amp;&amp; chmod 600 .env    # set POSTGRES_SUPERUSER_PASSWORD; PG_BIND=172.18.0.1 on tiny-k8s
+docker compose up -d --build --wait
+kubectl create namespace casdoor
+PG_HOST=172.18.0.1 ./pg-newdb casdoor casdoor
+cd ../.. &amp;&amp; PG_HOST=172.18.0.1 PG_PORT=6432 CASDOOR_HOST=idp.example.com tiny/k8s/apply</pre>
+<p><code>PG_HOST</code> is the address pods reach the server on, so <code>PG_BIND</code> must be an address on that path: on a tiny-k8s KubeSolo node, the <code>kubesolo-net</code> gateway <code>172.18.0.1</code>, which is where the platform Postgres would otherwise listen. <code>PG_PORT=6432</code> (<code>PGB_PORT</code>) sends Casdoor through PgBouncer; the manifest's connection string already carries the <code>binary_parameters=yes</code> it needs there (<a href="#pgbouncer">below</a>). The rest of the setup is <a href="deploy.html#deploy">deploy.html from step 3</a>, without the pool cap of step 4.</p>
+
+<h2 id="pgbouncer">PgBouncer</h2>
+<p>PgBouncer 1.25 runs in the Postgres container and reaches Postgres over the local socket. Apps connect to it with their own role and password; it opens server connections as that role.</p>
+<div class="wrap"><table>
+<tr><th>Setting</th><th>Here</th><th>Why</th></tr>
+<tr><td><code>pool_mode</code></td><td>transaction</td><td>a server connection is held only while a transaction runs, so an app's idle pool costs no Postgres process</td></tr>
+<tr><td><code>default_pool_size</code></td><td>5</td><td>server connections per database and role: at most 5 Postgres processes per app, well under the role's 15</td></tr>
+<tr><td><code>max_client_conn</code></td><td>200</td><td>client connections are cheap; excess queries wait for a server connection instead of failing</td></tr>
+<tr><td><code>server_idle_timeout</code></td><td>60 s</td><td>idle server connections close</td></tr>
+<tr><td><code>max_prepared_statements</code></td><td>200</td><td>named prepared statements across transactions, for clients such as pgx</td></tr>
+<tr><td><code>ignore_startup_parameters</code></td><td><code>extra_float_digits</code></td><td>lib/pq (Casdoor) sends it at login</td></tr>
+</table></div>
+<ul>
+<li><b>Casdoor needs <code>binary_parameters=yes</code>.</b> Without it lib/pq parses a query in one round trip and binds it in a second; in transaction pooling the bind can reach another server connection and fails with <code>bind message supplies 2 parameters, but prepared statement "" requires 3</code>. With it, each query goes in one round trip. <code>tiny/k8s/casdoor.yaml</code> sets it; direct connections are unaffected.</li>
+<li><b>Same passwords.</b> <code>auth_type = hba</code>: <code>pgbouncer-hba.conf</code> requires <code>scram-sha-256</code> from the network and rejects <code>postgres</code> there. The secrets come from <code>pg_authid</code> through <code>pgb-sync</code>; PgBouncer then logs in to Postgres with the client's own SCRAM exchange. <code>pg-newdb</code> runs it; after changing a role by hand, run it yourself.</li>
+<li><b>Admin console</b> for <code>postgres</code> only, by peer auth on the container's socket (<a href="#tasks">tasks</a>).</li>
+<li><b>Session features don't work through it:</b> <code>LISTEN</code>, session-level <code>SET</code>, advisory locks held across transactions, temporary tables. Apps that need them connect to <code>PG_PORT</code> directly.</li>
+</ul>
+<p>The container's healthcheck needs both Postgres on TCP and PgBouncer's socket. If either process dies, <code>pg-with-bouncer</code> stops the other and exits 1, and <code>restart: unless-stopped</code> brings the pair back. <code>docker compose stop</code> stops PgBouncer first, letting running transactions finish, then Postgres with a fast shutdown.</p>
+
+<h2 id="memory">Memory settings</h2>
+<p>The image hardly matters (Alpine is already the smallest official one). Memory comes from the buffer cache, the number of backend processes and per-query workers.</p>
+<div class="wrap"><table>
+<tr><th>Setting</th><th>Default</th><th>Here</th><th>Why</th></tr>
+<tr><td><code>shared_buffers</code></td><td>128MB</td><td>24MB</td><td>a few small databases (~30 MB together); the OS page cache holds the rest</td></tr>
+<tr><td><code>max_connections</code></td><td>100</td><td>40</td><td>each connection is a process of a few MiB; each role is capped at 15</td></tr>
+<tr><td><code>work_mem</code></td><td>4MB</td><td>2MB</td><td>per sort or hash, per query; the apps run small OLTP queries</td></tr>
+<tr><td><code>maintenance_work_mem</code></td><td>64MB</td><td>16MB</td><td>vacuum and index builds on small tables</td></tr>
+<tr><td><code>jit</code></td><td>on</td><td>off</td><td>LLVM JIT pays off only on long analytic queries and costs memory when it loads</td></tr>
+<tr><td><code>max_parallel_workers_per_gather</code></td><td>2</td><td>0</td><td>no extra worker processes per query</td></tr>
+<tr><td><code>max_worker_processes</code></td><td>8</td><td>4</td><td>fewer background worker slots</td></tr>
+<tr><td><code>autovacuum_max_workers</code></td><td>3</td><td>1</td><td>one worker is enough for small tables</td></tr>
+<tr><td><code>huge_pages</code></td><td>try</td><td>off</td><td>no huge-page reservation for a 24 MB buffer pool</td></tr>
+</table></div>
+<p>The other half is the client side: fewer, shorter-lived connections. Through PgBouncer that is its pool. Connected directly, Casdoor's own pool must be capped in Global Settings: <i>Max open connections</i> 10, <i>Max idle connections</i> 10, <i>Connection max lifetime</i> 3600 (<a href="deploy.html#admin">deploy.html step 4</a>). Uncapped and direct, its dashboard opens ~20 connections at once and hits the role's limit of 15; in one such test the container went past 128 MiB, the kernel killed Postgres's background writer, and Postgres restarted through crash recovery.</p>
+
+<h2 id="access">Access rules</h2>
+<ul>
+<li><b>Superuser over the local socket only.</b> <code>pg_hba.conf</code> trusts <code>postgres</code> on the socket (<code>docker compose exec postgres psql -U postgres</code>) and rejects it from every network address, even with the right password; <code>pgbouncer-hba.conf</code> does the same. Everyone else uses <code>scram-sha-256</code>.</li>
+<li><b>One role per app:</b> <code>LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT</code>, at most 15 connections. It owns its database, so it creates its own tables there and nothing else.</li>
+<li><b>No reaching other databases.</b> <code>CONNECT</code> is revoked from <code>PUBLIC</code> on every app database and on <code>postgres</code>/<code>template1</code>. Postgres 15+ already keeps other roles out of each database's <code>public</code> schema.</li>
+<li><b>No admin credentials in the app.</b> Casdoor's <code>--createDatabase</code> defaults to false, so it only creates tables in the database <code>pg-newdb</code> made.</li>
+</ul>
+
+<h2 id="checked">Checked</h2>
+<div class="wrap"><table>
+<tr><th>Test</th><th>Result</th></tr>
+<tr><td>App role connects to its own database, direct and through PgBouncer</td><td class="ok">works</td></tr>
+<tr><td>App role connects to another app's database, or to <code>postgres</code>, direct and through PgBouncer</td><td class="ok">refused: permission denied for database</td></tr>
+<tr><td>App role through PgBouncer with a wrong password</td><td class="ok">refused: SASL authentication failed</td></tr>
+<tr><td>App role runs <code>CREATE DATABASE</code></td><td class="ok">refused: permission denied</td></tr>
+<tr><td><code>postgres</code> over TCP with the correct password, to Postgres and to PgBouncer</td><td class="ok">refused by <code>pg_hba.conf</code>; PgBouncer: login rejected</td></tr>
+<tr><td><code>pg-newdb casdoor</code> twice</td><td class="ok">second run kept the database and rotated the password (rotation now needs <code>--rotate</code>)</td></tr>
+<tr><td><code>pg-newdb casdoor &lt;namespace&gt;</code></td><td class="ok">Secret with <code>PG_HOST</code> and port <code>PGB_PORT</code></td></tr>
+<tr><td>First start on an empty data directory</td><td class="ok">healthy after 6 s; PgBouncer started after the init server, on the real one</td></tr>
+<tr><td><code>casbin/casdoor:v4.27.1</code> as role <code>casdoor</code> through PgBouncer, pool uncapped, without <code>binary_parameters</code></td><td class="bad">login and startup jobs fail: <code>bind message supplies … parameters</code></td></tr>
+<tr><td>Same with <code>binary_parameters=yes</code></td><td class="ok">healthy after 2 s, 58 tables; admin login; 5 bursts of 40 parallel API calls: 200 ok, 0 errors</td></tr>
+<tr><td>PgBouncer killed</td><td class="ok">Postgres shut down cleanly, container exited 1 and was restarted healthy</td></tr>
+<tr><td><code>docker compose stop</code></td><td class="ok">0.4 s, PgBouncer then Postgres, exit 0</td></tr>
+</table></div>
+<p>Run on <code>tiny/postgres</code> itself, on spare ports, then removed. Not run: the full KubeSolo deployment against it (the lab Casdoor uses the tiny-k8s platform Postgres).</p>
+
+<h2 id="measured">Memory, measured</h2>
+<p>Same settings, with Zitadel and Casdoor both connected directly (<a href="resource-comparison.html">resource-comparison.html</a>), before PgBouncer was added, from the container's cgroup and <code>smaps_rollup</code> of each backend.</p>
+<div class="wrap"><table>
+<tr><th></th><th class="n">cgroup</th><th class="n">anonymous</th><th>Connections (PSS)</th></tr>
+<tr><td>Idle</td><td class="n">102 MiB</td><td class="n">20 MiB</td><td>Zitadel 2 (13 MiB), Casdoor 4 (16 MiB)</td></tr>
+<tr><td>After Zitadel's load test</td><td class="n">124 MiB</td><td class="n">55 MiB</td><td>Zitadel 6 (54 MiB), Casdoor 4 (16 MiB)</td></tr>
+<tr><td>Peak</td><td class="n">128 MiB (the cap)</td><td class="n">—</td><td>—</td></tr>
+</table></div>
+<p>The cgroup figure sits near the cap because it includes the page cache; the kernel reclaimed cache at the cap 317 times and never killed anything. The anonymous column is what Postgres needs.</p>
+<p>Casdoor alone through PgBouncer, pool uncapped, after the 200-call bursts: cgroup peak 93 MiB, anonymous 17 MiB, 5 Casdoor backends, no OOM kill; PgBouncer's own RSS 3.5 MiB. After 75 s idle, 1 Casdoor backend stayed open (directly connected: 4).</p>
+
+<h2 id="tasks">Common tasks</h2>
+<pre>docker compose exec postgres psql -U postgres                          # superuser shell
+./pg-newdb myapp                                                        # another app
+PG_HOST=172.18.0.1 ./pg-newdb casdoor casdoor --rotate                  # new password; then
+kubectl -n casdoor rollout restart deploy/casdoor                       # the pod reads it only at start
+docker compose exec -u postgres postgres pgb-sync                       # after changing a role by hand
+docker compose exec -u postgres postgres \
+  psql -h /run/pgbouncer -p 6432 -U postgres pgbouncer -c 'show pools'  # PgBouncer console
+docker compose exec -T postgres pg_dumpall -U postgres &gt; backup.sql      # logical backup of everything
+docker compose exec postgres psql -U postgres -c \
+  "select usename, count(*) from pg_stat_activity where backend_type='client backend' group by 1"</pre>
+<p>On "too many connections", move the app behind PgBouncer, shrink its pool or raise <code>max_connections</code>. If the anonymous memory approaches the cap under real use, raise <code>mem_limit</code> before <code>shared_buffers</code>. After editing <code>pgbouncer.ini</code>, rebuild: <code>docker compose up -d --build</code>.</p>
+
+<h2 id="limits">Not covered</h2>
+<ul>
+<li>No TLS to the apps (<code>sslmode=disable</code>), on either port: keep <code>PG_BIND</code> on a host-internal address.</li>
+<li>No automatic backups or point-in-time recovery.</li>
+<li>Tuned for a few MB of data and a handful of users; not tested with larger databases or many apps.</li>
+</ul>
+</main>
+</body>
+</html>

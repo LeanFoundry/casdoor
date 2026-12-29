@@ -60,101 +60,49 @@ p, *, *, GET, /api/userinfo, *, *
 p, *, *, POST, /api/userinfo, *, *
 p, *, *, GET, /api/user, *, *
 p, *, *, GET, /api/health, *, *
-p, *, *, *, /api/webhook, *, *
-p, *, *, GET, /api/get-qrcode, *, *
-p, *, *, GET, /api/get-webhook-event, *, *
 p, *, *, GET, /api/get-captcha-status, *, *
 p, *, *, *, /api/login/oauth, *, *
-p, *, *, *, /api/oauth/register, *, *
 p, *, *, GET, /api/get-application, *, *
 p, *, *, GET, /api/get-organization-applications, *, *
 p, *, *, GET, /api/get-user, *, *
 p, *, *, GET, /api/get-user-application, *, *
-p, *, *, POST, /api/upload-users, *, *
 p, *, *, GET, /api/get-resources, *, *
 p, *, *, GET, /api/get-records, *, *
-p, *, *, GET, /api/get-product, *, *
-p, *, *, GET, /api/get-products, *, *
-p, *, *, POST, /api/buy-product, *, *
-p, *, *, GET, /api/get-order, *, *
-p, *, *, GET, /api/get-orders, *, *
-p, *, *, GET, /api/get-user-orders, *, *
-p, *, *, GET, /api/get-payment, *, *
-p, *, *, POST, /api/invoice-payment, *, *
-p, *, *, POST, /api/notify-payment, *, *
-p, *, *, POST, /api/place-order, *, *
-p, *, *, POST, /api/cancel-order, *, *
-p, *, *, POST, /api/pay-order, *, *
-p, *, *, POST, /api/validate-coupon, *, *
 p, *, *, POST, /api/unlink, *, *
 p, *, *, POST, /api/set-password, *, *
 p, *, *, GET, /api/get-init-admin-status, *, *
 p, *, *, POST, /api/init-admin-password, *, *
 p, *, *, POST, /api/send-verification-code, *, *
-p, *, *, POST, /api/mfa/push/send, *, *
-p, *, *, GET, /api/get-user-personal-info, *, *
-p, *, *, GET, /api/get-mcp-records, *, *
-p, *, *, GET, /api/get-form-fill-sites, *, *
-p, *, *, GET, /api/get-form-fill-account, *, *
-p, *, *, POST, /api/save-form-fill-account, *, *
-p, *, *, GET, /api/get-privileged-access, *, *
-p, *, *, POST, /api/request-privileged-access, *, *
-p, *, *, POST, /api/approve-privileged-request, *, *
-p, *, *, POST, /api/reject-privileged-request, *, *
-p, *, *, POST, /api/cancel-privileged-request, *, *
-p, *, *, POST, /api/return-privileged-request, *, *
-p, *, *, POST, /api/reveal-privileged-password, *, *
-p, *, *, GET, /api/get-my-access-review-items, *, *
-p, *, *, POST, /api/decide-access-review-items, *, *
-p, *, *, GET, /api/export-own-data, *, *
-p, *, *, POST, /api/delete-own-account, *, *
-p, *, *, GET, /api/mfa/push/challenge, *, *
-p, *, *, POST, /api/mfa/push/answer, *, *
 p, *, *, GET, /api/get-captcha, *, *
 p, *, *, GET, /api/get-altcha-challenge, *, *
 p, *, *, POST, /api/verify-captcha, *, *
 p, *, *, POST, /api/verify-code, *, *
-p, *, *, POST, /api/v1/traces, *, *
-p, *, *, POST, /api/v1/metrics, *, *
-p, *, *, POST, /api/v1/logs, *, *
 p, *, *, POST, /api/reset-email-or-phone, *, *
 p, *, *, GET, /api/check-user-merge, *, *
 p, *, *, POST, /api/merge-user, *, *
 p, *, *, POST, /api/upload-resource, *, *
 p, *, *, GET, /.well-known/openid-configuration, *, *
 p, *, *, GET, /.well-known/oauth-authorization-server, *, *
-p, *, *, GET, /.well-known/oauth-protected-resource, *, *
 p, *, *, GET, /.well-known/webfinger, *, *
 p, *, *, *, /.well-known/jwks, *, *
 p, *, *, GET, /.well-known/:application/openid-configuration, *, *
 p, *, *, GET, /.well-known/:application/oauth-authorization-server, *, *
-p, *, *, GET, /.well-known/:application/oauth-protected-resource, *, *
-p, *, *, GET, /.well-known/oauth-protected-resource/api/server/:owner/:name, *, *
 p, *, *, GET, /.well-known/:application/webfinger, *, *
 p, *, *, GET, /orgs/:organization/.well-known/openid-configuration, *, *
 p, *, *, GET, /orgs/:organization/.well-known/oauth-authorization-server, *, *
 p, *, *, GET, /.well-known/openid-configuration/orgs/:organization, *, *
 p, *, *, GET, /.well-known/oauth-authorization-server/orgs/:organization, *, *
 p, *, *, *, /.well-known/:application/jwks, *, *
+p, *, *, *, /orgs/:organization/.well-known/jwks, *, *
 p, *, *, GET, /api/get-saml-login, *, *
 p, *, *, POST, /api/acs, *, *
 p, *, *, GET, /api/saml/metadata, *, *
 p, *, *, *, /api/saml/redirect, *, *
 p, *, *, *, /api/saml/logout, *, *
-p, *, *, *, /cas, *, *
-p, *, *, *, /scim, *, *
-p, *, *, *, /api/webauthn, *, *
 p, *, *, GET, /api/get-release, *, *
 p, *, *, GET, /api/get-default-application, *, *
 p, *, *, GET, /api/get-prometheus-info, *, *
 p, *, *, *, /api/metrics, *, *
-p, *, *, GET, /api/get-pricing, *, *
-p, *, *, GET, /api/get-plan, *, *
-p, *, *, GET, /api/get-subscriptions, *, *
-p, *, *, GET, /api/get-subscription, *, *
-p, *, *, POST, /api/set-subscription-auto-renew, *, *
-p, *, *, GET, /api/get-transactions, *, *
-p, *, *, GET, /api/get-transaction, *, *
 p, *, *, GET, /api/get-provider, *, *
 p, *, *, GET, /api/get-organization-names, *, *
 p, *, *, GET, /api/get-organizations, *, *
@@ -162,11 +110,6 @@ p, *, *, GET, /api/get-all-objects, *, *
 p, *, *, GET, /api/get-all-actions, *, *
 p, *, *, GET, /api/get-all-roles, *, *
 p, *, *, GET, /api/get-invitation-info, *, *
-p, *, *, GET, /api/get-license, *, *
-p, *, *, GET, /api/faceid-signin-begin, *, *
-p, *, *, GET, /api/login/cert, *, *
-p, *, *, GET, /api/get-cert-challenge, *, *
-p, *, *, GET, /api/kerberos-login, *, *
 p, *, *, POST, /api/grant-consent, *, *
 p, *, *, POST, /api/revoke-consent, *, *
 `
@@ -188,23 +131,16 @@ p, *, *, POST, /api/revoke-consent, *, *
 	}
 }
 
-func IsAllowed(subOwner string, subName string, method string, urlPath string, objOwner string, objName string, extraInfo map[string]interface{}) (bool, error) {
-	if urlPath == "/api/mcp" {
-		// every MCP request needs a credential, so that MCP clients start the OAuth flow when they connect
-		if subOwner == "anonymous" && subName == "anonymous" {
-			return false, nil
-		}
-
-		// only a tool call acts on objects, the MCP server answers the other methods by itself
-		if detailPath, _ := extraInfo["detailPathUrl"].(string); detailPath != "tools/call" {
-			return true, nil
-		}
-	}
-
+func IsAllowed(subOwner string, subName string, method string, urlPath string, objOwner string, objName string) (bool, error) {
 	if conf.IsDemoMode() {
 		if !isAllowedInDemoMode(subOwner, subName, method, urlPath, objOwner, objName) {
 			return false, nil
 		}
+	}
+
+	// not even an admin may rewrite the session row of their own user
+	if (urlPath == "/api/add-session" || urlPath == "/api/update-session") && subOwner == objOwner && subName == objName {
+		return false, nil
 	}
 
 	if subOwner == "app" {
@@ -229,7 +165,8 @@ func IsAllowed(subOwner string, subName string, method string, urlPath string, o
 	}
 
 	if user != nil {
-		if user.IsDeleted {
+		// the browser of a forbidden user must still be able to sign in as someone else or sign out
+		if user.IsDeleted || user.IsForbidden && urlPath != "/api/login" && urlPath != "/api/logout" {
 			return false, nil
 		}
 
@@ -239,13 +176,6 @@ func IsAllowed(subOwner string, subName string, method string, urlPath string, o
 
 		if user.IsAdmin && subOwner == objOwner {
 			return true, nil
-		}
-
-		if strings.HasPrefix(urlPath, "/api/server/") && subOwner == objOwner {
-			allowed, err := object.IsServerAllowed(user, objOwner, objName)
-			if err != nil || allowed {
-				return allowed, err
-			}
 		}
 	}
 
@@ -292,8 +222,6 @@ var userObjectApis = []string{
 	"/api/set-preferred-mfa",
 	"/api/get-session",
 	"/api/is-session-duplicated",
-	"/api/add-session",
-	"/api/update-session",
 	"/api/delete-session",
 	"/api/get-permissions-by-submitter",
 	"/api/delete-resource",
@@ -308,7 +236,7 @@ func dropNonUserSelfObject(subOwner string, subName string, urlPath string, objO
 
 func isAllowedInDemoMode(subOwner string, subName string, method string, urlPath string, objOwner string, objName string) bool {
 	if method == "POST" {
-		if strings.HasPrefix(urlPath, "/api/login") || urlPath == "/api/logout" || urlPath == "/api/sso-logout" || urlPath == "/api/signup" || urlPath == "/api/callback" || urlPath == "/api/send-verification-code" || urlPath == "/api/send-email" || urlPath == "/api/verify-captcha" || urlPath == "/api/verify-code" || urlPath == "/api/check-user-password" || strings.HasPrefix(urlPath, "/api/mfa/") || urlPath == "/api/webhook" || urlPath == "/api/get-qrcode" {
+		if strings.HasPrefix(urlPath, "/api/login") || urlPath == "/api/logout" || urlPath == "/api/sso-logout" || urlPath == "/api/signup" || urlPath == "/api/callback" || urlPath == "/api/send-verification-code" || urlPath == "/api/send-email" || urlPath == "/api/verify-captcha" || urlPath == "/api/verify-code" || urlPath == "/api/check-user-password" || strings.HasPrefix(urlPath, "/api/mfa/") || urlPath == "/api/get-qrcode" {
 			return true
 		} else if urlPath == "/api/update-user" {
 			// Allow ordinary users to update their own information

@@ -53,10 +53,6 @@ func ListFiles(path string) []string {
 	return res
 }
 
-func RemoveExt(filename string) string {
-	return filename[:len(filename)-len(filepath.Ext(filename))]
-}
-
 func UrlJoin(base string, path string) string {
 	res := fmt.Sprintf("%s/%s", strings.TrimRight(base, "/"), strings.TrimLeft(path, "/"))
 	return res

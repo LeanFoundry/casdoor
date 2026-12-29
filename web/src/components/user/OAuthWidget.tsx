@@ -1,7 +1,6 @@
 import * as React from "react";
 import i18next from "i18next";
 import {Button} from "@/components/ui/button";
-import {WeChatQrDialog, needsWeChatQrDialog} from "@/components/auth/WeChatQrDialog";
 import * as AuthBackend from "@/backend/AuthBackend";
 import * as Provider from "@/auth/Provider";
 import * as Setting from "@/lib/setting";
@@ -13,14 +12,8 @@ function getUserProperty(user: any, providerType: string, propertyName: string) 
   return user.properties?.[`oauth_${providerType}_${propertyName}`] || undefined;
 }
 
-function getProviderLink(user: any, provider: any) {
-  if (provider.type === "GitHub") {
-    const username = getUserProperty(user, provider.type, "username");
-    return username === undefined ? "" : `https://github.com/${username}`;
-  } else if (provider.type === "Google") {
-    return "https://mail.google.com";
-  }
-  return "";
+function getProviderLink(provider: any) {
+  return provider.type === "Google" ? "https://mail.google.com" : "";
 }
 
 interface WidgetProps {
@@ -59,17 +52,9 @@ function SamlWidget({user, providerItem}: {user: any; providerItem: any}) {
  */
 function OAuthRow({user, application, providerItem, account, onUnlinked}: WidgetProps) {
   const provider = providerItem.provider;
-  const [wechatOpen, setWechatOpen] = React.useState(false);
 
-  let linkedValue: string;
-  if (provider.type === "Custom Flexible") {
-    const link = (user.thirdPartyLinks || []).find((item: any) => item.providerName === provider.name);
-    linkedValue = link ? link.providerId : "";
-  } else {
-    linkedValue = user[provider.type.toLowerCase()];
-  }
-
-  const profileUrl = getProviderLink(user, provider);
+  const linkedValue: string = user[provider.type.toLowerCase()];
+  const profileUrl = getProviderLink(provider);
   const id = getUserProperty(user, provider.type, "id");
   const username = getUserProperty(user, provider.type, "username");
   const displayName = getUserProperty(user, provider.type, "displayName");
@@ -86,11 +71,10 @@ function OAuthRow({user, application, providerItem, account, onUnlinked}: Widget
   const isSelf = user.id === account?.id;
 
   const link = () => {
-    if (needsWeChatQrDialog(provider)) {
-      setWechatOpen(true);
-      return;
+    const url = Provider.getAuthUrl(application, provider, "link");
+    if (url) {
+      Setting.goToLink(url);
     }
-    Setting.goToLink(Provider.getAuthUrl(application, provider, "link"));
   };
 
   const unlink = () => {
@@ -122,24 +106,13 @@ function OAuthRow({user, application, providerItem, account, onUnlinked}: Widget
         )}
       </span>
       {linkedValue === "" || linkedValue === undefined ? (
-        <>
-          <Button
-            size="sm"
-            disabled={!isSelf}
-            onClick={link}
-          >
-            {i18next.t("user:Link")}
-          </Button>
-          {wechatOpen ? (
-            <WeChatQrDialog
-              application={application}
-              provider={provider}
-              method="link"
-              open={wechatOpen}
-              onClose={() => setWechatOpen(false)}
-            />
-          ) : null}
-        </>
+        <Button
+          size="sm"
+          disabled={!isSelf}
+          onClick={link}
+        >
+          {i18next.t("user:Link")}
+        </Button>
       ) : (
         <Button
           variant="outline"

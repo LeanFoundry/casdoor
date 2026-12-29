@@ -46,11 +46,17 @@ const (
 	federatedTokenLeeway       = time.Minute
 )
 
+var federatedHttpTimeout = 30 * time.Second
+
 var federatedSigningMethods = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
 
 type federatedKeySet struct {
+	// mutex holds back the other requests for this issuer only, while its keys are downloaded
+	mutex     sync.Mutex
 	keySet    *jose.JSONWebKeySet
 	fetchedAt time.Time
+	failedAt  time.Time
+	err       error
 }
 
 var (
@@ -64,9 +70,11 @@ func fetchFederatedJson(url string, v interface{}, internetOnly bool) error {
 		return fmt.Errorf("invalid URL: %s", url)
 	}
 
-	client := proxy.GetHttpClient(url)
+	sharedClient := *proxy.GetHttpClient(url)
+	sharedClient.Timeout = federatedHttpTimeout
+	client := &sharedClient
 	if internetOnly {
-		client = util.NewInternetOnlyHttpClient(30 * time.Second)
+		client = util.NewInternetOnlyHttpClient(federatedHttpTimeout)
 	}
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
@@ -138,13 +146,22 @@ func findFederatedKey(keySet *jose.JSONWebKeySet, kid string) interface{} {
 
 // getFederatedKey reads the issuer's JWKS through a cache. An unknown key ID refetches the set,
 // at most once per minute, so a rotated key is picked up without waiting for the cache to expire.
+// A failed download is remembered for as long.
 func getFederatedKey(credential *FederatedCredential, kid string, internetOnly bool) (interface{}, error) {
-	federatedKeySetMutex.Lock()
-	defer federatedKeySetMutex.Unlock()
+	cacheKey := fmt.Sprintf("%s|%s|%t", credential.Issuer, credential.JwksUri, internetOnly)
 
-	cacheKey := credential.Issuer + "|" + credential.JwksUri
+	federatedKeySetMutex.Lock()
 	cached := federatedKeySetCache[cacheKey]
-	if cached != nil && time.Since(cached.fetchedAt) < federatedKeySetMaxAge {
+	if cached == nil {
+		cached = &federatedKeySet{}
+		federatedKeySetCache[cacheKey] = cached
+	}
+	federatedKeySetMutex.Unlock()
+
+	cached.mutex.Lock()
+	defer cached.mutex.Unlock()
+
+	if cached.keySet != nil && time.Since(cached.fetchedAt) < federatedKeySetMaxAge {
 		key := findFederatedKey(cached.keySet, kid)
 		if key != nil {
 			return key, nil
@@ -153,12 +170,16 @@ func getFederatedKey(credential *FederatedCredential, kid string, internetOnly b
 			return nil, fmt.Errorf("no signing key matches the key ID: %s for issuer: %s", kid, credential.Issuer)
 		}
 	}
+	if time.Since(cached.failedAt) < federatedKeySetMinInterval {
+		return nil, cached.err
+	}
 
 	keySet, err := fetchFederatedKeySet(credential, internetOnly)
 	if err != nil {
+		cached.failedAt, cached.err = time.Now(), err
 		return nil, err
 	}
-	federatedKeySetCache[cacheKey] = &federatedKeySet{keySet: keySet, fetchedAt: time.Now()}
+	cached.keySet, cached.fetchedAt = keySet, time.Now()
 
 	key := findFederatedKey(keySet, kid)
 	if key == nil {
@@ -241,7 +262,7 @@ func validateFederatedToken(application *Application, tokenString string, host s
 	}
 
 	kid, _ := unverifiedToken.Header["kid"].(string)
-	key, err := getFederatedKey(credential, kid, isDynamicClient(application))
+	key, err := getFederatedKey(credential, kid, application.IsDynamicClient())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -263,37 +284,4 @@ func validateFederatedToken(application *Application, tokenString string, host s
 	}
 
 	return credential, claims, nil
-}
-
-// getFederatedUser maps a verified federated token to a user of the application. An empty mapping
-// returns no user: the token then stands for the application itself, as in client_credentials.
-// "{claim}" takes the user from a claim of the token, e.g. "{email}".
-func getFederatedUser(application *Application, credential *FederatedCredential, claims jwt.MapClaims) (*User, *TokenError, error) {
-	username := credential.User
-	if username == "" {
-		return nil, nil, nil
-	}
-
-	if strings.HasPrefix(username, "{") && strings.HasSuffix(username, "}") {
-		claimName := username[1 : len(username)-1]
-		username, _ = claims[claimName].(string)
-		if username == "" {
-			return nil, &TokenError{
-				Error:            InvalidGrant,
-				ErrorDescription: fmt.Sprintf("the token has no claim: %s to map to a user", claimName),
-			}, nil
-		}
-	}
-
-	user, err := GetUserByFieldsForSharedApp(application, application.Organization, username)
-	if err != nil {
-		return nil, nil, err
-	}
-	if user == nil {
-		return nil, &TokenError{
-			Error:            InvalidGrant,
-			ErrorDescription: fmt.Sprintf("the user: %s mapped from the token does not exist", username),
-		}, nil
-	}
-	return user, nil, nil
 }

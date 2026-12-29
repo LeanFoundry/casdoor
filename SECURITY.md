@@ -1,17 +1,17 @@
 # Security Policy
 
-## Reporting a Vulnerability
+This is a fork of [Casdoor](https://github.com/casdoor/casdoor). Report problems of the fork here,
+not to the Casdoor project.
 
-We are grateful for security researchers and users reporting a vulnerability to us first. To ensure that your request is handled in a timely manner and we can keep users safe, please follow the below guidelines.
+## Reporting a vulnerability
 
-- **Please do not report security vulnerabilities directly on GitHub.**
+Do not open a public issue. Open this repository's **Security** tab and click
+**Report a vulnerability**. Include the version, the steps to reproduce the problem and what an
+attacker gains. Replies come in the advisory thread.
 
-- To report a vulnerability, please email [admin@casdoor.org](mailto:admin@casdoor.org).
+If the original Casdoor has the problem too, please also follow
+[its security policy](https://github.com/casdoor/casdoor/security/policy).
 
-- A useful report includes the affected version or commit hash, a clear description of the security impact, and concrete steps or a proof of concept to reproduce the issue. Please confirm the issue against the latest `master` before reporting.
+## Supported versions
 
-## IMPORTANT
-
-We do not accept AI-generated security reports. We receive a large number of these, and we absolutely do not have the resources to review them all. If you submit one, that will be an automatic ban from the project.
-
-The same applies to using AI tools to run automated vulnerability scans, fuzzing, or penetration testing against this project or any of its hosted instances, including our demo and production sites. This kind of automated probing floods us with low-quality, false-positive reports that we cannot review, and running it against our live services degrades them for real users, wastes our resources, and amounts to an unauthorized attack rather than responsible research. Anyone doing this will be banned from the project.
+Only the latest release gets security fixes.

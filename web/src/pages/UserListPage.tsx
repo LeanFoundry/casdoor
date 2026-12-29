@@ -1,10 +1,9 @@
 import * as React from "react";
 import i18next from "i18next";
-import {Link, useNavigate, useParams, useSearchParams} from "react-router-dom";
+import {Link, useLocation, useNavigate, useParams, useSearchParams} from "react-router-dom";
 import {Badge} from "@/components/ui/badge";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {CrudListPage} from "@/components/crud/CrudListPage";
-import {XlsxImport} from "@/components/crud/XlsxImport";
 import {boolColumn, dateColumn, linkColumn, organizationColumn, textColumn} from "@/components/crud/columns";
 import type {ColumnDef} from "@/components/crud/types";
 import {useAccount} from "@/hooks/use-account";
@@ -12,7 +11,6 @@ import {useRequestOrganization} from "@/hooks/use-organization";
 import * as OrganizationBackend from "@/backend/OrganizationBackend";
 import * as UserBackend from "@/backend/UserBackend";
 import * as Setting from "@/lib/setting";
-import {canDelegated, isDelegatedAdmin} from "@/lib/delegated-admin";
 import {newUser} from "@/pages/defaults";
 
 /**
@@ -22,12 +20,16 @@ import {newUser} from "@/pages/defaults";
 export default function UserListPage({
   organizationName: organizationNameProp,
   groupName: groupNameProp,
-  formItems,
-}: {organizationName?: string; groupName?: string; formItems?: any[]} = {}) {
+}: {organizationName?: string; groupName?: string} = {}) {
   const {account} = useAccount();
   const params = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const {pathname, search} = useLocation();
+  // where "Save & Exit" on a user goes back to
+  React.useEffect(() => {
+    sessionStorage.setItem("userListUrl", pathname + search);
+  }, [pathname, search]);
   const embedded = groupNameProp !== undefined;
   const groupName = groupNameProp ?? searchParams.get("groupName") ?? "";
   const scopedOrganizationName = organizationNameProp ?? params.organizationName;
@@ -52,15 +54,12 @@ export default function UserListPage({
   }, [organizationName]);
 
   const isGlobal = account ? Setting.isDefaultOrganizationSelected(account) && !scopedOrganizationName : false;
-  // a delegated admin sees the users of their groups, and adds or deletes them only when allowed to manage users
-  const delegated = isDelegatedAdmin(account);
-  const canManageUsers = !delegated || canDelegated(account, "users");
 
   const tagLabels = React.useMemo(() => {
     const map: Record<string, string> = {};
     ((organization?.tags ?? []) as string[]).forEach((tag) => {
       const tokens = tag.split("|");
-      map[tokens[0]] = Setting.getLanguage() !== "zh" ? tokens[0] : tokens[1] ?? tokens[0];
+      map[tokens[0]] = tokens[0];
     });
     return map;
   }, [organization]);
@@ -122,7 +121,6 @@ export default function UserListPage({
           </a>
         ) : null,
     },
-    textColumn({dataIndex: "phone", title: i18next.t("general:Phone"), width: 130, searchable: true}),
     textColumn({dataIndex: "affiliation", title: i18next.t("user:Affiliation"), width: 140, searchable: true}),
     textColumn({dataIndex: "realName", title: i18next.t("application:Real name"), width: 130, searchable: true}),
     boolColumn({dataIndex: "isVerified", title: i18next.t("user:Is verified")}),
@@ -148,21 +146,6 @@ export default function UserListPage({
     },
     textColumn({dataIndex: "registerType", title: i18next.t("user:Register type"), width: 130, searchable: true}),
     textColumn({dataIndex: "registerSource", title: i18next.t("user:Register source"), width: 160, searchable: true}),
-    {
-      dataIndex: "balance",
-      title: i18next.t("user:Balance"),
-      width: 120,
-      sortable: true,
-      render: (value, record) => Setting.getPriceDisplay(value ?? 0, record.balanceCurrency),
-    },
-    {
-      dataIndex: "balanceCredit",
-      title: i18next.t("organization:Balance credit"),
-      width: 130,
-      sortable: true,
-      render: (value, record) => Setting.getPriceDisplay(value ?? 0, record.balanceCurrency),
-    },
-    textColumn({dataIndex: "balanceCurrency", title: i18next.t("organization:Balance currency"), width: 130}),
     boolColumn({dataIndex: "isAdmin", title: i18next.t("user:Is admin")}),
     boolColumn({dataIndex: "isForbidden", title: i18next.t("user:Is forbidden"), invertColor: true}),
     boolColumn({dataIndex: "isDeleted", title: i18next.t("user:Is deleted"), invertColor: true}),
@@ -173,17 +156,6 @@ export default function UserListPage({
       title={i18next.t("general:Users")}
       description={groupName ? `${i18next.t("general:Groups")}: ${groupName}` : undefined}
       columns={columns}
-      formType="users"
-      formItems={formItems}
-      toolbar={({refresh}) => delegated ? null : (
-        <XlsxImport
-          columns={Setting.getUserColumns()}
-          templateName="import-user.xlsx"
-          uploadApi="upload-users"
-          successMessage="Users uploaded successfully, refreshing the page"
-          onUploaded={refresh}
-        />
-      )}
       deps={[organizationName, groupName, isGlobal]}
       fetch={(q) =>
         isGlobal
@@ -199,12 +171,12 @@ export default function UserListPage({
             groupName,
           )
       }
-      newRecord={account && canManageUsers ? () => newUser(account, organization, organizationName, groupName) : undefined}
+      newRecord={account ? () => newUser(account, organization, organizationName, groupName) : undefined}
       deleteDisabled={isProtected}
       editUrl={(r) => `/users/${r.owner}/${r.name}`}
-      remove={canManageUsers ? (r) => UserBackend.deleteUser(r) : undefined}
+      remove={(r) => UserBackend.deleteUser(r)}
       rowActions={(record, _index, {refresh}) => [
-        Setting.isLocalAdminUser(account) && record.name !== account?.name
+        Setting.isLocalAdminUser(account) && !(record.owner === account?.owner && record.name === account?.name)
           ? {
             key: "impersonate",
             label: i18next.t("general:Impersonate"),
@@ -221,7 +193,7 @@ export default function UserListPage({
           }
           : null,
         // only offered while the list is scoped to a group, as on the group tree page
-        groupName && canManageUsers
+        groupName
           ? {
             key: "remove",
             label: i18next.t("general:remove"),

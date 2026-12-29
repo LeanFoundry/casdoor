@@ -54,35 +54,23 @@ func (c *ApiController) popPendingUserMerge() *pendingUserMerge {
 	return pending
 }
 
-// getUserByDest returns the account other than the signed-in one that owns the email or phone
-func getUserByDest(user *object.User, destType string, dest string, countryCode string) (*object.User, string, error) {
-	switch destType {
-	case object.VerifyTypeEmail:
-		other, err := object.GetUserByField(user.Owner, "email", strings.ToLower(dest))
-		return other, dest, err
-	case object.VerifyTypePhone:
-		phone, normalizedCountryCode, ok := util.GetNormalizedPhone(dest, user.GetCountryCode(countryCode))
-		if !ok {
-			return nil, "", nil
-		}
-		other, err := object.GetUserByPhoneAndCountryCode(user.Owner, phone, normalizedCountryCode)
-		if err != nil {
-			return nil, "", err
-		}
-		checkDest, _ := util.GetE164Number(phone, normalizedCountryCode)
-		return other, checkDest, nil
+// getUserByDest returns the account other than the signed-in one that owns the email
+func getUserByDest(user *object.User, destType string, dest string) (*object.User, string, error) {
+	if destType != object.VerifyTypeEmail {
+		return nil, "", fmt.Errorf("unknown type: %s", destType)
 	}
-	return nil, "", fmt.Errorf("unknown type: %s", destType)
+	other, err := object.GetUserByField(user.Owner, "email", strings.ToLower(dest))
+	return other, dest, err
 }
 
-// isUserDestMergeable tells whether the code for a new email or phone may be sent: the address
+// isUserDestMergeable tells whether the code for a new email may be sent: the address
 // is free, or the account that owns it can be merged with the signed-in one either way
-func isUserDestMergeable(user *object.User, destType string, dest string, countryCode string) bool {
+func isUserDestMergeable(user *object.User, destType string, dest string) bool {
 	if user == nil {
 		return true
 	}
 
-	other, _, err := getUserByDest(user, destType, dest, countryCode)
+	other, _, err := getUserByDest(user, destType, dest)
 	if err != nil || other == nil || other.Name == user.Name {
 		return err == nil
 	}
@@ -100,10 +88,9 @@ func getMergePair(user *object.User, other *object.User, keep string) (*object.U
 // CheckUserMerge
 // @Tag User API
 // @Title CheckUserMerge
-// @Description tell whether a new email or phone of the signed-in user belongs to another account that can be merged
-// @Param   type        query string true  "email or phone"
-// @Param   dest        query string true  "the new email or phone"
-// @Param   countryCode query string false "the country code of the phone"
+// @Description tell whether a new email of the signed-in user belongs to another account that can be merged
+// @Param   type        query string true  "email"
+// @Param   dest        query string true  "the new email"
 // @Param   keep        query string false "the account kept by the merge: current or other"
 // @Success 200 {object} controllers.Response The Response object, data is "merge" when the two accounts can be merged
 // @router /check-user-merge [get]
@@ -114,7 +101,7 @@ func (c *ApiController) CheckUserMerge() {
 	}
 
 	destType := c.Ctx.Input.Query("type")
-	other, _, err := getUserByDest(user, destType, c.Ctx.Input.Query("dest"), c.Ctx.Input.Query("countryCode"))
+	other, _, err := getUserByDest(user, destType, c.Ctx.Input.Query("dest"))
 	if err != nil {
 		c.ResponseError(err.Error())
 		return
@@ -125,12 +112,8 @@ func (c *ApiController) CheckUserMerge() {
 	}
 
 	from, into := getMergePair(user, other, c.Ctx.Input.Query("keep"))
-	if msg := object.GetUserMergeError(from, into, c.GetAcceptLanguage()); msg != "" {
-		if destType == object.VerifyTypeEmail {
-			c.ResponseError(c.T("check:Email already exists"))
-		} else {
-			c.ResponseError(c.T("check:Phone already exists"))
-		}
+	if msg := object.GetUserMergeError(from, into, c.GetAcceptLanguage()); msg != "" || other.IsMfaEnabled() {
+		c.ResponseError(c.T("check:Email already exists"))
 		return
 	}
 
@@ -140,11 +123,10 @@ func (c *ApiController) CheckUserMerge() {
 // MergeUser
 // @Tag User API
 // @Title MergeUser
-// @Description merge the signed-in user with the account that owns a verified email, phone or third-party account
-// @Param   type        formData string true  "email, phone or provider"
-// @Param   dest        formData string false "the email or phone"
-// @Param   countryCode formData string false "the country code of the phone"
-// @Param   code        formData string false "the verification code sent to the email or phone"
+// @Description merge the signed-in user with the account that owns a verified email or third-party account
+// @Param   type        formData string true  "email or provider"
+// @Param   dest        formData string false "the email"
+// @Param   code        formData string false "the verification code sent to the email"
 // @Param   keep        formData string false "the account kept by the merge: current or other"
 // @Param   oauthCode   formData string false "the authorization code the signed-in user got, it is reissued to the kept account"
 // @Param   redirectUri formData string false "the redirect URI of the authorization code"
@@ -179,11 +161,11 @@ func (c *ApiController) MergeUser() {
 		}
 
 		var checkDest string
-		other, checkDest, err = getUserByDest(user, destType, c.Ctx.Request.Form.Get("dest"), c.Ctx.Request.Form.Get("countryCode"))
+		other, checkDest, err = getUserByDest(user, destType, c.Ctx.Request.Form.Get("dest"))
 		if err == nil && other != nil {
-			err = object.CheckVerifyCodeWithLimitAndIp(user, util.GetClientIpFromRequest(c.Ctx.Request), checkDest, code, c.GetAcceptLanguage())
+			err = object.CheckVerifyCodeWithLimitAndIp(user, user.Owner, util.GetClientIpFromRequest(c.Ctx.Request), checkDest, code, c.GetAcceptLanguage(), object.ResetPurpose)
 			if err == nil {
-				err = object.DisableVerificationCode(checkDest)
+				err = object.DisableVerificationCode(user.Owner, checkDest, object.ResetPurpose)
 			}
 		}
 	}
@@ -202,6 +184,12 @@ func (c *ApiController) MergeUser() {
 		return
 	}
 
+	// the merge proves one factor of the other account only
+	if other.IsMfaEnabled() {
+		c.ResponseError("the other account has multi-factor authentication enabled, turn it off there before merging")
+		return
+	}
+
 	// deleting the merged account expires its tokens, so the pending authorization code is read first
 	var codeRequest *object.OAuthCodeRequest
 	if oauthCode := c.Ctx.Request.Form.Get("oauthCode"); oauthCode != "" && from.Name == user.Name {
@@ -212,6 +200,31 @@ func (c *ApiController) MergeUser() {
 		}
 		if codeRequest == nil {
 			c.ResponseError(c.T("auth:Unauthorized operation"))
+			return
+		}
+	}
+
+	// keeping the other account signs in to it, so the same checks apply as for a sign-in
+	if into.Name != user.Name {
+		var application *object.Application
+		if codeRequest != nil {
+			application = codeRequest.Application
+		} else {
+			application, err = object.GetApplicationByUser(into)
+			if err != nil {
+				c.ResponseError(err.Error())
+				return
+			}
+		}
+		if application == nil {
+			c.ResponseError(c.T("auth:Unauthorized operation"))
+			return
+		}
+		if into.NeedUpdatePassword {
+			c.ResponseError("the other account has to change its password before merging")
+			return
+		}
+		if !c.checkApplicationSignin(application, into) {
 			return
 		}
 	}

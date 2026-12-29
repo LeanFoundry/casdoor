@@ -43,10 +43,10 @@ func addBrandingToHtml(content string, organizationThemeCookie *OrganizationThem
 	favicon := html.EscapeString(organizationThemeCookie.Favicon)
 
 	if favicon != "" {
-		content = strings.ReplaceAll(content, "https://cdn.casbin.org/img/favicon.png", favicon)
+		content = strings.ReplaceAll(content, "/favicon.svg", favicon)
 	}
 	if title != "" {
-		content = strings.ReplaceAll(content, "<title>Casdoor</title>", fmt.Sprintf("<title>%s</title>", title))
+		content = strings.ReplaceAll(content, "<title>Sign in</title>", fmt.Sprintf("<title>%s</title>", title))
 	}
 	if description != "" {
 		content = reDescriptionMeta.ReplaceAllLiteralString(content, fmt.Sprintf(`<meta name="description" content="%s" />`, description))
@@ -96,6 +96,20 @@ func serveWebManifest(ctx *context.Context) bool {
 		return false
 	}
 
+	// index.html links the manifest without an application: a neutral one, like its title and icon
+	if ctx.Input.Query("application") == "" {
+		writeWebManifest(ctx, &webManifest{
+			ShortName:       "Sign in",
+			Name:            "Sign in",
+			StartUrl:        ".",
+			Display:         "standalone",
+			ThemeColor:      "#000000",
+			BackgroundColor: "#ffffff",
+			Icons:           []*webManifestIcon{{Src: "/favicon.svg", Sizes: "any"}},
+		})
+		return true
+	}
+
 	application, err := object.GetApplication(ctx.Input.Query("application"))
 	if err != nil {
 		responseError(ctx, err.Error())
@@ -134,14 +148,18 @@ func serveWebManifest(ctx *context.Context) bool {
 		manifest.Icons = []*webManifestIcon{{Src: organizationThemeCookie.Favicon, Sizes: "any"}}
 	}
 
+	writeWebManifest(ctx, manifest)
+	return true
+}
+
+func writeWebManifest(ctx *context.Context, manifest *webManifest) {
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		responseError(ctx, err.Error())
-		return true
+		return
 	}
 
 	ctx.ResponseWriter.Header().Set("Content-Type", "application/manifest+json")
 	ctx.ResponseWriter.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(ctx.ResponseWriter, ctx.Request, "manifest.webmanifest", time.Time{}, strings.NewReader(string(data)))
-	return true
 }

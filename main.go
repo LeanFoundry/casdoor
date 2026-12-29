@@ -22,15 +22,9 @@ import (
 	"github.com/beego/beego/v2/server/web"
 	"github.com/casdoor/casdoor/authz"
 	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/ldap"
 	"github.com/casdoor/casdoor/object"
 	"github.com/casdoor/casdoor/proxy"
-	"github.com/casdoor/casdoor/radius"
 	"github.com/casdoor/casdoor/routers"
-	"github.com/casdoor/casdoor/service"
-	"github.com/casdoor/casdoor/tlsserver"
-	"github.com/casdoor/casdoor/tracing"
-	"github.com/casdoor/casdoor/upgrade"
 	"github.com/casdoor/casdoor/util"
 )
 
@@ -43,18 +37,10 @@ func main() {
 }
 
 func runServer() {
-	upgrade.CheckPendingUpgrade()
-
 	web.BConfig.WebConfig.Session.SessionOn = true
 	web.BConfig.WebConfig.Session.SessionName = "casdoor_session_id"
-	if redisConfig := conf.GetRedisConfig(); redisConfig == nil {
-		web.BConfig.WebConfig.Session.SessionProvider = routers.GetLazySessionProvider("file")
-		web.BConfig.WebConfig.Session.SessionProviderConfig = "./tmp"
-	} else {
-		provider, providerConfig := redisConfig.GetSessionProvider()
-		web.BConfig.WebConfig.Session.SessionProvider = routers.GetLazySessionProvider(provider)
-		web.BConfig.WebConfig.Session.SessionProviderConfig = providerConfig
-	}
+	web.BConfig.WebConfig.Session.SessionProvider = routers.GetLazySessionProvider("file")
+	web.BConfig.WebConfig.Session.SessionProviderConfig = "./tmp"
 	sessionCookieLifeTime := 3600 * 24 * 30
 	if val, err := conf.GetConfigInt64("sessionCookieLifeTime"); err == nil && val > 0 {
 		sessionCookieLifeTime = int(val)
@@ -83,8 +69,6 @@ func runServer() {
 	}
 
 	object.InitDefaultStorageProvider()
-	object.InitLogProviders()
-	object.InitLdapAutoSynchronizer()
 	proxy.InitHttpClient()
 	authz.InitApi()
 	object.InitUserManager()
@@ -92,47 +76,16 @@ func runServer() {
 	object.InitCleanupTokens()
 	object.InitCleanupRecords()
 	object.InitCleanupDeviceAuthMap()
-	object.InitCleanupCasTickets()
-	object.InitSamlAssertionStore()
 	object.InitExpirePermissions()
-	object.InitUpdateSubscriptionStates()
-	object.InitSecurityPolicyJobs()
-	object.InitPrivilegedAccessJobs()
-	object.InitAccessReviewJobs()
-	tracing.Init()
-
-	object.InitSiteMap()
-	if len(object.SiteMap) != 0 {
-		object.InitRuleMap()
-		object.StartMonitorSitesLoop()
-	}
-
-	util.SafeGoroutine(func() { object.RunSyncUsersJob() })
+	object.LogLostMfaUsers()
 
 	// web.DelStaticPath("/static")
 	// web.SetStaticPath("/assets", "web/build/assets")
 
-	web.BConfig.WebConfig.DirectoryIndex = true
-	if web.BConfig.RunMode == "dev" {
-		web.SetStaticPath("/swagger", routers.GetSwaggerFolder())
-	}
+	web.BConfig.WebConfig.DirectoryIndex = false
+	routers.SetRequestBodyLimits()
 	web.SetStaticPath("/files", "files")
-	// https://studygolang.com/articles/2303
-	web.InsertFilter("*", web.BeforeStatic, routers.TracingFilter)
-	web.InsertFilter("/api/forward-auth", web.BeforeStatic, routers.ForwardAuthFilter)
-	web.InsertFilter("*", web.BeforeStatic, routers.RequestBodyFilter)
-	web.InsertFilter("*", web.BeforeStatic, routers.ContentTypeFilter)
-	web.InsertFilter("*", web.BeforeStatic, routers.UploadedFileFilter)
-	web.InsertFilter("*", web.BeforeRouter, routers.StaticFilter)
-	web.InsertFilter("*", web.BeforeRouter, routers.AutoSigninFilter)
-	web.InsertFilter("*", web.BeforeRouter, routers.CorsFilter)
-	web.InsertFilter("*", web.BeforeRouter, routers.TimeoutFilter)
-	web.InsertFilter("*", web.BeforeRouter, routers.ApiFilter)
-	web.InsertFilter("*", web.BeforeRouter, routers.PrometheusFilter)
-	web.InsertFilter("*", web.BeforeRouter, routers.RecordMessage)
-	web.InsertFilter("*", web.BeforeRouter, routers.FieldValidationFilter)
-	web.InsertFilter("*", web.AfterExec, routers.AfterRecordMessage, web.WithReturnOnOutput(false))
-	web.InsertFilter("*", web.FinishRouter, routers.TracingEndFilter, web.WithReturnOnOutput(false))
+	insertFilters()
 
 	var logAdapter string
 	logConfigMap := make(map[string]interface{})
@@ -163,18 +116,23 @@ func runServer() {
 		panic(err)
 	}
 
-	go ldap.StartLdapServer()
-	go radius.StartRadiusServer()
 	go object.ClearThroughputPerSecond()
 
-	// Start webhook delivery worker
-	object.StartWebhookDeliveryWorker()
-
-	if len(object.SiteMap) != 0 {
-		service.Start()
-	}
-
-	tlsserver.Start(port, routers.RequestPathMiddleware)
-
 	web.RunWithMiddleWares(fmt.Sprintf(":%v", port), routers.RequestPathMiddleware)
+}
+
+func insertFilters() {
+	// https://studygolang.com/articles/2303
+	web.InsertFilter("*", web.BeforeStatic, routers.RequestBodyFilter)
+	web.InsertFilter("*", web.BeforeStatic, routers.ContentTypeFilter)
+	web.InsertFilter("*", web.BeforeStatic, routers.UploadedFileFilter)
+	web.InsertFilter("*", web.BeforeRouter, routers.StaticFilter)
+	web.InsertFilter("*", web.BeforeRouter, routers.CorsFilter)
+	web.InsertFilter("*", web.BeforeRouter, routers.AutoSigninFilter)
+	web.InsertFilter("*", web.BeforeRouter, routers.TimeoutFilter)
+	web.InsertFilter("*", web.BeforeRouter, routers.ApiFilter)
+	web.InsertFilter("*", web.BeforeRouter, routers.PrometheusFilter)
+	web.InsertFilter("*", web.BeforeRouter, routers.RecordMessage)
+	web.InsertFilter("*", web.BeforeRouter, routers.FieldValidationFilter)
+	web.InsertFilter("*", web.AfterExec, routers.AfterRecordMessage, web.WithReturnOnOutput(false))
 }

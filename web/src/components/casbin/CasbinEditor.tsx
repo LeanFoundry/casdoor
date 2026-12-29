@@ -26,7 +26,7 @@ const IframeEditor = React.forwardRef<IframeEditorHandle, IframeEditorProps>(
   ({initialModelText, onModelTextChange}, ref) => {
     const iframeRef = React.useRef<HTMLIFrameElement>(null);
     const [iframeReady, setIframeReady] = React.useState(false);
-    const currentLang = localStorage.getItem("language") || "en";
+    const currentLang = "en";
 
     React.useEffect(() => {
       const handleMessage = (event: MessageEvent) => {
@@ -103,14 +103,21 @@ export function CasbinEditor({model, onModelTextChange}: CasbinEditorProps) {
   const syncModelText = React.useCallback(() => {
     return new Promise<void>((resolve) => {
       if (activeKey === "advanced" && iframeRef.current) {
+        let timeout = 0;
         const handleSyncMessage = (event: MessageEvent) => {
           if (event.data.type === "modelUpdate") {
+            window.clearTimeout(timeout);
             window.removeEventListener("message", handleSyncMessage);
             handleModelTextChange(event.data.modelText);
             resolve();
           }
         };
         window.addEventListener("message", handleSyncMessage);
+        // an editor that never loaded answers nothing, and has no edit to hand over
+        timeout = window.setTimeout(() => {
+          window.removeEventListener("message", handleSyncMessage);
+          resolve();
+        }, 3000);
         iframeRef.current.getModelText();
       } else {
         resolve();

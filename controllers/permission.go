@@ -163,10 +163,17 @@ func (c *ApiController) UpdatePermission() {
 		}
 	}
 
-	if err := object.CheckPermissionEdition(&permission); err != nil {
+	if err := object.CheckExpireTime(permission.ExpireTime); err != nil {
 		c.ResponseError(err.Error())
 		return
 	}
+
+	oldPermission, err := object.GetPermission(id)
+	if err != nil {
+		c.ResponseError(err.Error())
+		return
+	}
+	c.setPermissionApproval(&permission, oldPermission)
 
 	c.Data["json"] = wrapActionResponse(object.UpdatePermission(id, &permission))
 	c.ServeJSON()
@@ -188,10 +195,17 @@ func (c *ApiController) UpdatePermissions() {
 	}
 
 	for _, permission := range permissions {
-		if err = object.CheckPermissionEdition(permission); err != nil {
+		if err := object.CheckExpireTime(permission.ExpireTime); err != nil {
 			c.ResponseError(err.Error())
 			return
 		}
+
+		oldPermission, err := object.GetPermission(permission.GetId())
+		if err != nil {
+			c.ResponseError(err.Error())
+			return
+		}
+		c.setPermissionApproval(permission, oldPermission)
 	}
 
 	c.Data["json"] = wrapActionResponse(object.UpdatePermissions(permissions))
@@ -213,10 +227,11 @@ func (c *ApiController) AddPermission() {
 		return
 	}
 
-	if err = object.CheckPermissionEdition(&permission); err != nil {
+	if err := object.CheckExpireTime(permission.ExpireTime); err != nil {
 		c.ResponseError(err.Error())
 		return
 	}
+	c.setPermissionApproval(&permission, nil)
 
 	c.Data["json"] = wrapActionResponse(object.AddPermissionWithCheck(&permission))
 	c.ServeJSON()
@@ -239,4 +254,17 @@ func (c *ApiController) DeletePermission() {
 
 	c.Data["json"] = wrapActionResponse(object.DeletePermission(&permission))
 	c.ServeJSON()
+}
+
+// setPermissionApproval records the signed-in user and the time when a permission becomes approved.
+func (c *ApiController) setPermissionApproval(permission *object.Permission, oldPermission *object.Permission) {
+	switch {
+	case permission.State != "Approved":
+		permission.Approver, permission.ApproveTime = "", ""
+	case oldPermission != nil && oldPermission.State == "Approved":
+		permission.Approver, permission.ApproveTime = oldPermission.Approver, oldPermission.ApproveTime
+	default:
+		_, permission.Approver = util.GetOwnerAndNameFromIdNoCheck(c.GetSessionUsername())
+		permission.ApproveTime = util.GetCurrentTime()
+	}
 }

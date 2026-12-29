@@ -18,15 +18,14 @@ type ProviderItem struct {
 	Owner string `json:"owner"`
 	Name  string `json:"name"`
 
-	CanSignUp    bool      `json:"canSignUp"`
-	CanSignIn    bool      `json:"canSignIn"`
-	CanUnlink    bool      `json:"canUnlink"`
-	BindingRule  *[]string `json:"bindingRule"`
-	CountryCodes []string  `json:"countryCodes"`
-	Prompted     bool      `json:"prompted"`
-	SignupGroup  string    `json:"signupGroup"`
-	Rule         string    `json:"rule"`
-	Provider     *Provider `json:"provider"`
+	CanSignUp   bool      `json:"canSignUp"`
+	CanSignIn   bool      `json:"canSignIn"`
+	CanUnlink   bool      `json:"canUnlink"`
+	BindingRule *[]string `json:"bindingRule"`
+	Prompted    bool      `json:"prompted"`
+	SignupGroup string    `json:"signupGroup"`
+	Rule        string    `json:"rule"`
+	Provider    *Provider `json:"provider"`
 }
 
 func (application *Application) GetProviderItem(providerName string) *ProviderItem {
@@ -51,7 +50,7 @@ func (application *Application) GetProviderItemByType(providerType string) *Prov
 }
 
 func (pi *ProviderItem) IsProviderVisible() bool {
-	if pi.Provider == nil {
+	if pi == nil || pi.Provider == nil {
 		return false
 	}
 	return pi.Provider.Category == "OAuth" || pi.Provider.Category == "SAML"

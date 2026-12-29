@@ -70,57 +70,9 @@ func getWebBuildFolder() string {
 	return path
 }
 
-// GetSwaggerFolder finds the swagger folder like getWebBuildFolder(), so an instance whose folder only has its own
-// conf, logs and files can serve the swagger of the shared Casdoor code on the same machine
-func GetSwaggerFolder() string {
-	path := "swagger"
-	if util.FileExist(filepath.Join(path, "swagger.json")) || frontendBaseDir == "" {
-		return path
-	}
-
-	candidates := []string{
-		filepath.Join(frontendBaseDir, "swagger"),
-		filepath.Join(filepath.Dir(frontendBaseDir), "casdoor", "swagger"),
-	}
-	for _, candidate := range candidates {
-		if util.FileExist(filepath.Join(candidate, "swagger.json")) {
-			return candidate
-		}
-	}
-
-	return path
-}
-
-// serveSwaggerForAdmin serves the swagger folder to admins when it is not registered as a static path (runmode is not dev),
-// so the Swagger item of the admin menu still works in production
-func serveSwaggerForAdmin(ctx *context.Context) bool {
-	urlPath := ctx.Request.URL.Path
-	if urlPath != "/swagger" && !strings.HasPrefix(urlPath, "/swagger/") {
-		return false
-	}
-
-	userId := getSessionUser(ctx)
-	if userId == "" {
-		return false
-	}
-
-	user, err := object.GetUser(userId)
-	if err != nil || !user.IsAdminUser() {
-		return false
-	}
-
-	if urlPath == "/swagger" {
-		http.Redirect(ctx.ResponseWriter, ctx.Request, basePath+"/swagger/", http.StatusFound)
-		return true
-	}
-
-	http.StripPrefix("/swagger", http.FileServer(http.Dir(GetSwaggerFolder()))).ServeHTTP(ctx.ResponseWriter, ctx.Request)
-	return true
-}
-
 func fastAutoSignin(ctx *context.Context) (string, error) {
 	userId := getSessionUser(ctx)
-	if userId == "" || isSessionExpired(ctx) {
+	if userId == "" || isSessionExpired(ctx) || isSessionInactive(ctx) {
 		return "", nil
 	}
 
@@ -196,6 +148,10 @@ func fastAutoSignin(ctx *context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if inactiveTimeoutMinutes > 0 {
+		requestTimeMap.Store(ctx.Input.CruSession.SessionID(stdcontext.Background()), time.Now())
+	}
+
 	res := fmt.Sprintf("%s%scode=%s&state=%s&iss=%s", redirectUri, sep, url.QueryEscape(code.Code), url.QueryEscape(state), url.QueryEscape(issuer))
 	return res, nil
 }
@@ -229,24 +185,7 @@ func isFastAutoSigninAllowed(ctx *context.Context, user *object.User, applicatio
 		return false, nil
 	}
 
-	if user.Type == "paid-user" && !user.IsGlobalAdmin() && !user.IsAdmin {
-		return hasActiveSubscription(user)
-	}
 	return true, nil
-}
-
-func hasActiveSubscription(user *object.User) (bool, error) {
-	subscriptions, err := object.GetSubscriptionsByUser(user.Owner, user.Name)
-	if err != nil {
-		return false, err
-	}
-
-	for _, subscription := range subscriptions {
-		if subscription.State == object.SubStateActive {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func isSessionExpired(ctx *context.Context) bool {
@@ -278,19 +217,7 @@ func StaticFilter(ctx *context.Context) {
 	if serveAuthCallbackHandlerScript(ctx) {
 		return
 	}
-	if serveProviderHintRedirectScript(ctx) {
-		return
-	}
 	if serveWebManifest(ctx) {
-		return
-	}
-	if strings.HasPrefix(urlPath, "/cas") && (strings.HasSuffix(urlPath, "/serviceValidate") || strings.HasSuffix(urlPath, "/proxy") || strings.HasSuffix(urlPath, "/proxyValidate") || strings.HasSuffix(urlPath, "/validate") || strings.HasSuffix(urlPath, "/p3/serviceValidate") || strings.HasSuffix(urlPath, "/p3/proxyValidate") || strings.HasSuffix(urlPath, "/samlValidate")) {
-		return
-	}
-	if strings.HasPrefix(urlPath, "/scim") {
-		return
-	}
-	if serveSwaggerForAdmin(ctx) {
 		return
 	}
 
@@ -315,10 +242,6 @@ func StaticFilter(ctx *context.Context) {
 
 		if redirectUrl != "" {
 			http.Redirect(ctx.ResponseWriter, ctx.Request, redirectUrl, http.StatusFound)
-			return
-		}
-
-		if serveProviderHintRedirectPage(ctx) {
 			return
 		}
 	}

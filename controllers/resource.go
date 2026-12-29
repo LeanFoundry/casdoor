@@ -144,7 +144,6 @@ func (c *ApiController) GetResources() {
 	owner := c.Ctx.Input.Query("owner")
 	user := c.Ctx.Input.Query("user")
 	limit := c.Ctx.Input.Query("pageSize")
-	page := c.Ctx.Input.Query("p")
 	field := c.Ctx.Input.Query("field")
 	value := c.Ctx.Input.Query("value")
 	sortField := c.Ctx.Input.Query("sortField")
@@ -188,16 +187,8 @@ func (c *ApiController) GetResources() {
 		}
 
 		c.ResponseOk(resources)
-	} else if limit == "" || page == "" {
-		resources, err := object.GetResources(owner, user)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-
-		c.ResponseOk(resources)
 	} else {
-		limit := util.ParseInt(limit)
+		limit := getPageSize(limit, maxPageSize)
 		count, err := object.GetResourceCount(owner, user, field, value)
 		if err != nil {
 			c.ResponseError(err.Error())

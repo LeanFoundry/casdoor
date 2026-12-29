@@ -18,10 +18,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/casdoor/casdoor/email"
-	"github.com/casdoor/casdoor/notification"
 	"github.com/casdoor/casdoor/util"
-	notify "github.com/casdoor/notify2"
 )
 
 // isTenantProvider reports a provider an organization admin manages, as opposed to the global
@@ -45,24 +42,9 @@ func getTenantHttpClient(provider *Provider) *http.Client {
 	return util.NewInternetOnlyHttpClient(30 * time.Second)
 }
 
-func getProviderHttpClient(provider *Provider) *http.Client {
+func GetProviderHttpClient(provider *Provider) *http.Client {
 	if client := getTenantHttpClient(provider); client != nil {
 		return client
 	}
 	return &http.Client{Timeout: 30 * time.Second}
-}
-
-func restrictTenantEmailProvider(provider *Provider, emailProvider email.EmailProvider) {
-	switch p := emailProvider.(type) {
-	case *email.HttpEmailProvider:
-		p.SetHttpClient(getTenantHttpClient(provider))
-	case *email.Microsoft365EmailProvider:
-		p.SetHttpClient(getTenantHttpClient(provider))
-	}
-}
-
-func restrictNotificationClient(client notify.Notifier, httpClient *http.Client) {
-	if httpNotificationClient, ok := client.(*notification.HttpNotificationClient); ok {
-		httpNotificationClient.SetHttpClient(httpClient)
-	}
 }

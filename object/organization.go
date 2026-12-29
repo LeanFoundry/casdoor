@@ -69,7 +69,6 @@ type Organization struct {
 	PasswordHistoryCount   int        `json:"passwordHistoryCount"`
 	TokenRetentionDays     int        `json:"tokenRetentionDays"`
 	RecordRetentionDays    int        `json:"recordRetentionDays"`
-	CountryCodes           []string   `xorm:"mediumtext"  json:"countryCodes"`
 	DefaultAvatar          string     `xorm:"varchar(200)" json:"defaultAvatar"`
 	UsePermanentAvatar     bool       `xorm:"bool" json:"usePermanentAvatar"`
 	DefaultApplication     string     `xorm:"varchar(100)" json:"defaultApplication"`
@@ -99,31 +98,21 @@ type Organization struct {
 	UserNavItems           []string   `xorm:"mediumtext" json:"userNavItems"`
 	WidgetItems            []string   `xorm:"mediumtext" json:"widgetItems"`
 
+	OauthCanonicalEmailDomain string `xorm:"varchar(100)" json:"oauthCanonicalEmailDomain"`
+	OauthWorkspaceDomains     string `xorm:"varchar(500)" json:"oauthWorkspaceDomains"`
+
 	MfaItems           []*MfaItem     `xorm:"varchar(300)" json:"mfaItems"`
 	MfaRememberInHours int            `json:"mfaRememberInHours"`
 	AccountMenu        string         `xorm:"varchar(20)" json:"accountMenu"`
 	AccountItems       []*AccountItem `xorm:"mediumtext" json:"accountItems"`
 
-	DcrPolicy    string                 `xorm:"varchar(100)" json:"dcrPolicy"`
-	IdJagIssuers []*FederatedCredential `xorm:"mediumtext" json:"idJagIssuers"`
-
-	SecurityPolicy   *SecurityPolicy   `xorm:"json" json:"securityPolicy"`
-	EnterprisePolicy *EnterprisePolicy `xorm:"json" json:"enterprisePolicy"`
-
-	LdapAttributes     []string `xorm:"mediumtext" json:"ldapAttributes"`
-	EnableLdapPassword bool     `xorm:"bool" json:"enableLdapPassword"`
-	EnableRadius       bool     `xorm:"bool" json:"enableRadius"`
-	DisableRadiusMfa   bool     `xorm:"bool" json:"disableRadiusMfa"`
-
-	KerberosRealm       string `xorm:"varchar(200)" json:"kerberosRealm"`
-	KerberosKdcHost     string `xorm:"varchar(200)" json:"kerberosKdcHost"`
-	KerberosKeytab      string `xorm:"mediumtext" json:"kerberosKeytab"`
-	KerberosServiceName string `xorm:"varchar(100)" json:"kerberosServiceName"`
-
 	OrgBalance      float64 `json:"orgBalance"`
 	UserBalance     float64 `json:"userBalance"`
 	BalanceCredit   float64 `json:"balanceCredit"`
 	BalanceCurrency string  `xorm:"varchar(100)" json:"balanceCurrency"`
+
+	// the next incremental user ID, 0 until the first one is taken
+	UserIdCounter int64 `xorm:"default 0" json:"-"`
 }
 
 func GetOrganizationCount(owner, name, field, value string) (int64, error) {
@@ -218,14 +207,6 @@ func GetMaskedOrganization(isAdmin bool, organization *Organization, errs ...err
 	if organization.MasterVerificationCode != "" {
 		organization.MasterVerificationCode = "***"
 	}
-	if organization.KerberosKeytab != "" {
-		organization.KerberosKeytab = "***"
-	}
-	if organization.SecurityPolicy != nil && organization.SecurityPolicy.PasswordMigrationSecret != "" {
-		policy := *organization.SecurityPolicy
-		policy.PasswordMigrationSecret = "***"
-		organization.SecurityPolicy = &policy
-	}
 	if !isAdmin {
 		if organization.PasswordSalt != "" {
 			organization.PasswordSalt = "***"
@@ -252,15 +233,20 @@ func GetMaskedOrganizations(isAdmin bool, organizations []*Organization, errs ..
 
 // hashMasterPassword hashes the master password in place so that it is never stored in plaintext.
 // The masked value "***" means the password is unchanged, so it is left as-is.
-func (organization *Organization) hashMasterPassword() {
+func (organization *Organization) hashMasterPassword() error {
 	if organization.MasterPassword == "" || organization.MasterPassword == "***" {
-		return
+		return nil
 	}
 
 	credManager := cred.GetCredManager(organization.PasswordType)
 	if credManager != nil {
-		organization.MasterPassword = credManager.GetHashedPassword(organization.MasterPassword, organization.PasswordSalt)
+		hashedPassword := credManager.GetHashedPassword(organization.MasterPassword, organization.PasswordSalt)
+		if hashedPassword == "" {
+			return fmt.Errorf("the master password can't be hashed with %s, it may be too long", organization.PasswordType)
+		}
+		organization.MasterPassword = hashedPassword
 	}
+	return nil
 }
 
 func UpdateOrganization(id string, organization *Organization, isGlobalAdmin bool, lang string) (bool, error) {
@@ -282,6 +268,10 @@ func UpdateOrganization(id string, organization *Organization, isGlobalAdmin boo
 		}
 	}
 
+	if err = checkCanonicalEmailSettings(organization); err != nil {
+		return false, err
+	}
+
 	if name == "built-in" {
 		organization.Name = name
 	}
@@ -291,8 +281,29 @@ func UpdateOrganization(id string, organization *Organization, isGlobalAdmin boo
 		organization.PasswordType = org.PasswordType
 	}
 
+	// the salt is masked for organization admins, the master password needs the stored one
+	if organization.PasswordSalt == "***" {
+		organization.PasswordSalt = org.PasswordSalt
+	}
+	if err = organization.hashMasterPassword(); err != nil {
+		return false, err
+	}
+
 	if name != organization.Name {
 		err = checkReservedOrganizationName(organization.Name)
+		if err != nil {
+			return false, err
+		}
+
+		existing, err := getOrganization(org.Owner, organization.Name)
+		if err != nil {
+			return false, err
+		}
+		if existing != nil {
+			return false, fmt.Errorf("the organization: %s already exists", organization.Name)
+		}
+
+		permissions, err := GetPermissions("")
 		if err != nil {
 			return false, err
 		}
@@ -301,9 +312,15 @@ func UpdateOrganization(id string, organization *Organization, isGlobalAdmin boo
 		if err != nil {
 			return false, err
 		}
-	}
 
-	organization.hashMasterPassword()
+		err = rewritePermissionPolicies(permissions, func(permission *Permission) string {
+			id, _ := replaceIdOwnerInId(permission.GetId(), name, organization.Name, false)
+			return id
+		})
+		if err != nil {
+			return false, err
+		}
+	}
 
 	if !isGlobalAdmin {
 		organization.TrustedDbHosts = org.TrustedDbHosts
@@ -314,14 +331,9 @@ func UpdateOrganization(id string, organization *Organization, isGlobalAdmin boo
 		organization.UserBalance = org.UserBalance
 		organization.BalanceCredit = org.BalanceCredit
 		organization.BalanceCurrency = org.BalanceCurrency
-		organization.EnableLdapPassword = org.EnableLdapPassword
-		organization.EnableRadius = org.EnableRadius
-		organization.DisableRadiusMfa = org.DisableRadiusMfa
-		organization.DcrPolicy = org.DcrPolicy
-		organization.IdJagIssuers = org.IdJagIssuers
 	}
 
-	session := ormer.Engine.ID(core.PK{owner, name}).AllCols()
+	session := ormer.Engine.ID(core.PK{owner, organization.Name}).AllCols().Omit("user_id_counter")
 
 	if organization.MasterPassword == "***" {
 		session.Omit("master_password")
@@ -331,15 +343,6 @@ func UpdateOrganization(id string, organization *Organization, isGlobalAdmin boo
 	}
 	if organization.MasterVerificationCode == "***" {
 		session.Omit("master_verification_code")
-	}
-	if organization.KerberosKeytab == "***" {
-		session.Omit("kerberos_keytab")
-	}
-	if organization.PasswordSalt == "***" {
-		session.Omit("password_salt")
-	}
-	if organization.SecurityPolicy != nil && organization.SecurityPolicy.PasswordMigrationSecret == "***" && org.SecurityPolicy != nil {
-		organization.SecurityPolicy.PasswordMigrationSecret = org.SecurityPolicy.PasswordMigrationSecret
 	}
 
 	affected, err := session.Update(organization)
@@ -391,8 +394,9 @@ func AddOrganization(organization *Organization) (bool, error) {
 	if organization.MasterVerificationCode == "***" {
 		organization.MasterVerificationCode = ""
 	}
-	if organization.KerberosKeytab == "***" {
-		organization.KerberosKeytab = ""
+
+	if err = checkCanonicalEmailSettings(organization); err != nil {
+		return false, err
 	}
 
 	organization.Owner = "admin"
@@ -400,7 +404,9 @@ func AddOrganization(organization *Organization) (bool, error) {
 		organization.PasswordType = "bcrypt"
 	}
 
-	organization.hashMasterPassword()
+	if err = organization.hashMasterPassword(); err != nil {
+		return false, err
+	}
 
 	affected, err := ormer.Engine.Insert(organization)
 	if err != nil {
@@ -422,6 +428,19 @@ func deleteOrganization(organization *Organization) (bool, error) {
 func DeleteOrganization(organization *Organization) (bool, error) {
 	if organization.Name == "built-in" {
 		return false, nil
+	}
+
+	// left behind, they would belong to the next organization that gets this name
+	userCount, err := ormer.Engine.Count(&User{Owner: organization.Name})
+	if err != nil {
+		return false, err
+	}
+	applicationCount, err := ormer.Engine.Count(&Application{Organization: organization.Name})
+	if err != nil {
+		return false, err
+	}
+	if userCount > 0 || applicationCount > 0 {
+		return false, fmt.Errorf("the organization: %s still has %d user(s) and %d application(s), delete them first", organization.Name, userCount, applicationCount)
 	}
 
 	return deleteOrganization(organization)
@@ -581,21 +600,15 @@ func organizationChangeTrigger(oldName string, newName string) error {
 	}
 
 	users := []*User{}
-	err = ormer.Engine.Where("owner=?", oldName).And(builder.Like{"`groups`", oldName + "/"}).Find(&users)
+	err = session.Where("owner=?", oldName).And(builder.Like{"`groups`", oldName + "/"}).Find(&users)
 	if err != nil {
 		return err
 	}
+	oldUserIds := []string{}
 	for _, user := range users {
+		oldUserIds = append(oldUserIds, user.GetId())
 		user.Groups, _ = replaceIdOwner(user.Groups, oldName, newName, false)
 		_, err = session.Where("owner=?", oldName).And("name=?", user.Name).Cols("groups").Update(user)
-		if err != nil {
-			return err
-		}
-		_, err = userEnforcer.DeleteGroupsForUser(user.GetId())
-		if err != nil {
-			return err
-		}
-		_, err = userEnforcer.UpdateGroupsForUser(util.GetId(newName, user.Name), user.Groups)
 		if err != nil {
 			return err
 		}
@@ -625,7 +638,7 @@ func organizationChangeTrigger(oldName string, newName string) error {
 	// members are stored as "organization/name" ids, so every list that may
 	// reference the renamed organization has to be rewritten, not only its own rows
 	var roles []*Role
-	err = ormer.Engine.Find(&roles)
+	err = session.Find(&roles)
 	if err != nil {
 		return err
 	}
@@ -648,7 +661,7 @@ func organizationChangeTrigger(oldName string, newName string) error {
 	}
 
 	var permissions []*Permission
-	err = ormer.Engine.Find(&permissions)
+	err = session.Find(&permissions)
 	if err != nil {
 		return err
 	}
@@ -658,10 +671,11 @@ func organizationChangeTrigger(oldName string, newName string) error {
 		permission.Groups, changed = replaceIdOwner(permission.Groups, oldName, newName, changed)
 		permission.Roles, changed = replaceIdOwner(permission.Roles, oldName, newName, changed)
 		permission.Model, changed = replaceIdOwnerInId(permission.Model, oldName, newName, changed)
+		permission.Adapter, changed = replaceIdOwnerInId(permission.Adapter, oldName, newName, changed)
 		if !changed {
 			continue
 		}
-		_, err = session.Where("owner=?", permission.Owner).And("name=?", permission.Name).Cols("users", "groups", "roles", "model").Update(permission)
+		_, err = session.Where("owner=?", permission.Owner).And("name=?", permission.Name).Cols("users", "groups", "roles", "model", "adapter").Update(permission)
 		if err != nil {
 			return err
 		}
@@ -672,7 +686,7 @@ func organizationChangeTrigger(oldName string, newName string) error {
 	}
 
 	var enforcers []*Enforcer
-	err = ormer.Engine.Find(&enforcers)
+	err = session.Find(&enforcers)
 	if err != nil {
 		return err
 	}
@@ -700,23 +714,9 @@ func organizationChangeTrigger(oldName string, newName string) error {
 		return err
 	}
 
-	ldap := new(Ldap)
-	ldap.Owner = newName
-	_, err = session.Where("owner=?", oldName).Update(ldap)
-	if err != nil {
-		return err
-	}
-
 	model := new(Model)
 	model.Owner = newName
 	_, err = session.Where("owner=?", oldName).Update(model)
-	if err != nil {
-		return err
-	}
-
-	payment := new(Payment)
-	payment.Owner = newName
-	_, err = session.Where("owner=?", oldName).Update(payment)
 	if err != nil {
 		return err
 	}
@@ -738,13 +738,6 @@ func organizationChangeTrigger(oldName string, newName string) error {
 		return err
 	}
 
-	syncer := new(Syncer)
-	syncer.Organization = newName
-	_, err = session.Where("organization=?", oldName).Update(syncer)
-	if err != nil {
-		return err
-	}
-
 	token := new(Token)
 	token.Organization = newName
 	_, err = session.Where("organization=?", oldName).Update(token)
@@ -752,14 +745,109 @@ func organizationChangeTrigger(oldName string, newName string) error {
 		return err
 	}
 
-	webhook := new(Webhook)
-	webhook.Organization = newName
-	_, err = session.Where("organization=?", oldName).Update(webhook)
+	for _, bean := range []interface{}{
+		&Provider{Owner: newName}, &Cert{Owner: newName}, &Invitation{Owner: newName}, &Key{Owner: newName},
+		&Session{Owner: newName}, &SamlSession{Owner: newName}, &ThirdPartyLink{Owner: newName}, &MagicLink{Owner: newName},
+	} {
+		_, err = session.Where("owner=?", oldName).Cols("owner").Update(bean)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = session.Where("organization=?", oldName).Cols("organization").Update(&Key{Organization: newName})
 	if err != nil {
 		return err
 	}
 
-	return session.Commit()
+	verifications := []*VerificationRecord{}
+	err = session.Where("owner=?", oldName).Find(&verifications)
+	if err != nil {
+		return err
+	}
+	for _, verification := range verifications {
+		var changed bool
+		verification.User, changed = replaceIdOwnerInId(verification.User, oldName, newName, false)
+		if !changed {
+			continue
+		}
+		_, err = session.Where("owner=?", oldName).And("name=?", verification.Name).Cols("user").Update(verification)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = session.Where("owner=?", oldName).Cols("owner").Update(&VerificationRecord{Owner: newName})
+	if err != nil {
+		return err
+	}
+
+	applications := []*Application{}
+	err = session.Find(&applications)
+	if err != nil {
+		return err
+	}
+	for _, application := range applications {
+		changed := false
+		application.DefaultGroup, changed = replaceIdOwnerInId(application.DefaultGroup, oldName, newName, changed)
+		application.ExternalUsers, changed = replaceIdOwner(application.ExternalUsers, oldName, newName, changed)
+		application.ExternalGroups, changed = replaceIdOwner(application.ExternalGroups, oldName, newName, changed)
+		for _, providerItem := range application.Providers {
+			providerItem.SignupGroup, changed = replaceIdOwnerInId(providerItem.SignupGroup, oldName, newName, changed)
+		}
+		if !changed {
+			continue
+		}
+		_, err = session.Where("owner=?", application.Owner).And("name=?", application.Name).Cols("default_group", "providers", "external_users", "external_groups").Update(application)
+		if err != nil {
+			return err
+		}
+	}
+
+	invitations := []*Invitation{}
+	err = session.Where("owner=?", newName).Find(&invitations)
+	if err != nil {
+		return err
+	}
+	for _, invitation := range invitations {
+		var changed bool
+		invitation.SignupGroup, changed = replaceIdOwnerInId(invitation.SignupGroup, oldName, newName, false)
+		if !changed {
+			continue
+		}
+		_, err = session.Where("owner=?", newName).And("name=?", invitation.Name).Cols("signup_group").Update(invitation)
+		if err != nil {
+			return err
+		}
+	}
+
+	// the parent of a top group is its organization
+	_, err = session.Where("owner=?", newName).And("parent_id=?", oldName).And("is_top_group=?", true).Cols("parent_id").Update(&Group{ParentId: newName})
+	if err != nil {
+		return err
+	}
+
+	// the organization row moves in the same transaction, so a taken name rolls everything back
+	_, err = session.Where("name=?", oldName).Cols("name").Update(&Organization{Name: newName})
+	if err != nil {
+		return err
+	}
+
+	err = session.Commit()
+	if err != nil {
+		return err
+	}
+
+	// the group bindings are written through their own connection, which SQLite blocks until the commit
+	for i, user := range users {
+		_, err = userEnforcer.DeleteGroupsForUser(oldUserIds[i])
+		if err != nil {
+			return err
+		}
+		_, err = userEnforcer.UpdateGroupsForUser(util.GetId(newName, user.Name), user.Groups)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // replaceIdOwner rewrites the owner part of every "owner/name" id in ids that
@@ -804,16 +892,18 @@ func GetUserMfaItems(org *Organization, user *User) []*MfaItem {
 
 // IsMfaTypeAllowed reports whether the user may set up the MFA type, an empty MFA items list allows all types
 func IsMfaTypeAllowed(org *Organization, user *User, mfaType string) bool {
-	mfaItems := GetUserMfaItems(org, user)
-	if len(mfaItems) == 0 {
-		return true
-	}
-	for _, item := range mfaItems {
-		if item != nil && item.Name == mfaType {
+	allowAll := true
+	for _, item := range GetUserMfaItems(org, user) {
+		// items of removed types (SMS, push, RADIUS) don't limit anything
+		if item == nil || GetMfaUtil(item.Name, nil) == nil {
+			continue
+		}
+		if item.Name == mfaType {
 			return true
 		}
+		allowAll = false
 	}
-	return false
+	return allowAll
 }
 
 func IsNeedPromptMfa(org *Organization, user *User) bool {
@@ -824,9 +914,6 @@ func IsNeedPromptMfa(org *Organization, user *User) bool {
 	for _, item := range GetUserMfaItems(org, user) {
 		if item.Rule == "Required" {
 			if item.Name == EmailType && !user.MfaEmailEnabled {
-				return true
-			}
-			if item.Name == SmsType && !user.MfaPhoneEnabled {
 				return true
 			}
 			if item.Name == TotpType && user.TotpSecret == "" {
@@ -845,36 +932,27 @@ func (org *Organization) GetInitScore() (int, error) {
 	}
 }
 
-func UpdateOrganizationBalance(owner string, name string, balance float64, currency string, isOrgBalance bool, lang string) error {
-	organization, err := getOrganization(owner, name)
-	if err != nil {
-		return err
+// GetCanonicalEmailSettings returns the canonical email domain and Google
+// workspace domains for logins to org. An organization without its own domain
+// (every one created before the fields existed) uses the server-wide
+// oauthCanonicalEmailDomain and oauthWorkspaceDomains; the two never mix sources.
+func (org *Organization) GetCanonicalEmailSettings() (string, []string) {
+	if org != nil && strings.TrimSpace(org.OauthCanonicalEmailDomain) != "" {
+		return strings.ToLower(strings.TrimSpace(org.OauthCanonicalEmailDomain)), util.ParseDomainList(org.OauthWorkspaceDomains)
 	}
-	if organization == nil {
-		return fmt.Errorf(i18n.Translate(lang, "auth:the organization: %s is not found"), fmt.Sprintf("%s/%s", owner, name))
-	}
+	return strings.TrimSpace(conf.GetConfigString("oauthCanonicalEmailDomain")), util.ParseDomainList(conf.GetConfigString("oauthWorkspaceDomains"))
+}
 
-	// Convert the balance amount from transaction currency to organization's balance currency
-	balanceCurrency := organization.BalanceCurrency
-	if balanceCurrency == "" {
-		balanceCurrency = "USD"
+func checkCanonicalEmailSettings(organization *Organization) error {
+	domain := strings.TrimSpace(organization.OauthCanonicalEmailDomain)
+	if domain == "" {
+		if len(util.ParseDomainList(organization.OauthWorkspaceDomains)) > 0 {
+			return fmt.Errorf("workspace domains need a canonical email domain")
+		}
+		return nil
 	}
-	convertedBalance := ConvertCurrency(balance, currency, balanceCurrency)
-
-	if !isOrgBalance {
-		// User balance is just a sum of all users' balances, no credit limit check here
-		// Individual user credit limits are checked in UpdateUserBalance
-		_, err = ormer.Engine.ID(core.PK{owner, name}).Incr("user_balance", convertedBalance).Update(&Organization{})
-		return err
-	}
-
-	affected, err := incrBalance(ormer.Engine.ID(core.PK{owner, name}), "org_balance", convertedBalance, organization.BalanceCredit, &Organization{})
-	if err != nil {
-		return err
-	}
-	if !affected {
-		newBalance := AddPrices(organization.OrgBalance, convertedBalance)
-		return fmt.Errorf(i18n.Translate(lang, "general:Insufficient balance: new organization balance %v would be below credit limit %v"), newBalance, organization.BalanceCredit)
+	if strings.ContainsAny(domain, "@ \t,") || !strings.Contains(domain, ".") {
+		return fmt.Errorf("the canonical email domain %q is not a domain", domain)
 	}
 	return nil
 }

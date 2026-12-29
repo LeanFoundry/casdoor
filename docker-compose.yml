@@ -20,15 +20,16 @@ services:
       - ./conf:/conf/
   db:
     restart: always
-    image: mysql:8.0
+    image: postgres:16
     ports:
-      - "3306:3306"
+      - "5432:5432"
     environment:
-      MYSQL_ROOT_PASSWORD: 123456
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_DB: casdoor
     volumes:
-      - /usr/local/docker/mysql:/var/lib/mysql
+      - /usr/local/docker/postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
       timeout: 5s
       start_period: 60s

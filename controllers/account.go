@@ -36,7 +36,6 @@ const (
 	ResponseTypeToken   = "token"
 	ResponseTypeIdToken = "id_token"
 	ResponseTypeSaml    = "saml"
-	ResponseTypeCas     = "cas"
 	ResponseTypeDevice  = "device"
 )
 
@@ -86,6 +85,11 @@ type LaravelResponse struct {
 // @Success 200 {object} controllers.Response The Response object
 // @router /signup [post]
 func (c *ApiController) Signup() {
+	// signing up signs the browser in, so another site must not be able to post here
+	if !c.checkCredentialedOrigin() {
+		return
+	}
+
 	var authForm form.AuthForm
 	err := json.Unmarshal(c.Ctx.Input.RequestBody, &authForm)
 	if err != nil {
@@ -179,24 +183,13 @@ func (c *ApiController) Signup() {
 	userEmailVerified := false
 
 	if application.IsSignupFieldVisible("Email") && application.GetSignupFieldRule("Email") != "No verification" && authForm.Email != "" {
-		err = object.CheckVerifyCodeWithLimitAndIp(nil, clientIp, authForm.Email, authForm.EmailCode, c.GetAcceptLanguage())
+		err = object.CheckVerifyCodeWithLimitAndIp(nil, organization.Name, clientIp, authForm.Email, authForm.EmailCode, c.GetAcceptLanguage(), object.SignupPurpose, object.LoginPurpose)
 		if err != nil {
 			c.ResponseError(err.Error())
 			return
 		}
 
 		userEmailVerified = true
-	}
-
-	var checkPhone string
-	if application.IsSignupFieldVisible("Phone") && application.GetSignupFieldRule("Phone") != "No verification" && authForm.Phone != "" {
-		checkPhone, _ = util.GetE164Number(authForm.Phone, authForm.CountryCode)
-
-		err = object.CheckVerifyCodeWithLimitAndIp(nil, clientIp, checkPhone, authForm.PhoneCode, c.GetAcceptLanguage())
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
 	}
 
 	id, err := object.GenerateIdForNewUser(application)
@@ -220,22 +213,12 @@ func (c *ApiController) Signup() {
 		return
 	}
 
-	userType := "normal-user"
-	if authForm.Plan != "" && authForm.Pricing != "" {
-		err = object.CheckPricingAndPlan(authForm.Organization, authForm.Pricing, authForm.Plan, c.GetAcceptLanguage())
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		userType = "paid-user"
-	}
-
 	user := &object.User{
 		Owner:             authForm.Organization,
 		Name:              username,
 		CreatedTime:       util.GetCurrentTime(),
 		Id:                id,
-		Type:              userType,
+		Type:              "normal-user",
 		Password:          authForm.Password,
 		DisplayName:       authForm.Name,
 		Gender:            authForm.Gender,
@@ -244,8 +227,6 @@ func (c *ApiController) Signup() {
 		Education:         authForm.Education,
 		Avatar:            organization.DefaultAvatar,
 		Email:             strings.ToLower(authForm.Email),
-		Phone:             authForm.Phone,
-		CountryCode:       authForm.CountryCode,
 		Language:          authForm.Language,
 		Address:           []string{},
 		Affiliation:       authForm.Affiliation,
@@ -292,7 +273,7 @@ func (c *ApiController) Signup() {
 		user.Tag = application.DefaultTag
 	}
 
-	affected, err := object.AddUser(user, c.GetAcceptLanguage())
+	affected, err := object.AddUserWithInvitation(user, invitation, c.GetAcceptLanguage())
 	if err != nil {
 		c.ResponseError(err.Error())
 		return
@@ -303,38 +284,11 @@ func (c *ApiController) Signup() {
 		return
 	}
 
-	err = object.AddUserToOriginalDatabase(user)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	if invitation != nil {
-		invitation.UsedCount += 1
-		_, err := object.UpdateInvitation(invitation.GetId(), invitation, c.GetAcceptLanguage())
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-	}
-
-	if user.Type == "normal-user" {
-		c.renewSessionIdForUser(user.GetId())
-		c.SetSessionUsername(user.GetId())
-	} else if user.Type == "paid-user" {
-		c.SetSession("paidUsername", user.GetId())
-	}
+	c.renewSessionIdForUser(user.GetId())
+	c.SetSessionUsername(user.GetId())
 
 	if authForm.Email != "" {
-		err = object.DisableVerificationCode(authForm.Email)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-	}
-
-	if checkPhone != "" {
-		err = object.DisableVerificationCode(checkPhone)
+		err = object.DisableVerificationCode(organization.Name, authForm.Email, object.SignupPurpose, object.LoginPurpose)
 		if err != nil {
 			c.ResponseError(err.Error())
 			return
@@ -617,18 +571,6 @@ func (c *ApiController) SsoLogout() {
 		return
 	}
 
-	var tokens []*object.Token
-	var sessionIds []string
-
-	// Get tokens for notification (needed for both session-level and full logout)
-	// This enables subsystems to identify and invalidate corresponding access tokens
-	// Note: Tokens must be retrieved BEFORE expiration to include their hashes in the notification
-	tokens, err = object.GetTokensByUser(owner, username)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
 	// The OIDC Back-Channel Logout notifications are sent BEFORE expiring tokens,
 	// because SendBackchannelLogout calls GetActiveTokensByUser (expires_in > 0).
 	if logoutAllSessions {
@@ -643,18 +585,6 @@ func (c *ApiController) SsoLogout() {
 			return
 		}
 
-		sessions, err := object.GetUserSessions(owner, username)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-
-		// The ids are collected for the SSO logout notification below, the Beego sessions
-		// themselves are destroyed by DeleteAllUserSessions()
-		for _, session := range sessions {
-			sessionIds = append(sessionIds, session.SessionId...)
-		}
-
 		_, err = object.DeleteAllUserSessions(owner, username)
 		if err != nil {
 			c.ResponseError(err.Error())
@@ -664,7 +594,7 @@ func (c *ApiController) SsoLogout() {
 		util.LogInfo(c.Ctx, "API: [%s] logged out from all applications", user)
 	} else {
 		// Logout from current session only, only the applications signed in with it are told
-		sessionIds = []string{currentSessionId}
+		sessionIds := []string{currentSessionId}
 		object.SendBackchannelLogout(owner, username, currentSessionId, c.Ctx.Request.Host)
 		object.SendSamlLogout(owner, username, sessionIds, c.Ctx.Request.Host)
 
@@ -673,8 +603,6 @@ func (c *ApiController) SsoLogout() {
 
 		// The current Beego session id is stored under the application used at login, which is
 		// often not "app-built-in", so it has to be removed from every Session row holding it.
-		// This runs after "sessionIds" has been filled, so the SSO logout notification below
-		// still carries the current session id.
 		err = object.DeleteUserSessionId(owner, username, currentSessionId)
 		if err != nil {
 			c.ResponseError(err.Error())
@@ -682,22 +610,6 @@ func (c *ApiController) SsoLogout() {
 		}
 
 		util.LogInfo(c.Ctx, "API: [%s] logged out from current session", user)
-	}
-
-	// Send SSO logout notifications to all notification providers in the user's signup application
-	// Now includes session-level information for targeted logout
-	userObj, err := object.GetUser(user)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	if userObj != nil {
-		err = object.SendSsoLogoutNotifications(userObj, sessionIds, tokens)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
 	}
 
 	// Propagate logout to external Custom OAuth2 providers
@@ -811,10 +723,6 @@ func (c *ApiController) GetAccount() {
 		u.ManagedAccounts = ownManagedAccounts
 	}
 
-	if organization != nil && len(organization.CountryCodes) == 1 && u != nil && u.CountryCode == "" {
-		u.CountryCode = organization.CountryCodes[0]
-	}
-
 	accessToken := ""
 	if !isSigninPending {
 		accessToken = c.GetSessionToken()
@@ -829,24 +737,12 @@ func (c *ApiController) GetAccount() {
 	}
 	u.AccessToken = accessToken
 
-	delegatedAdmin, err := object.GetDelegatedAdminInfo(user)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-	pendingAccessReviews, err := object.GetPendingReviewItemCount(user.Owner, user.Name)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
 	resp := Response{
 		Status: "ok",
 		Sub:    user.Id,
 		Name:   user.Name,
 		Data:   u,
 		Data2:  organization,
-		Data3:  map[string]interface{}{"delegatedAdmin": delegatedAdmin, "pendingAccessReviews": pendingAccessReviews},
 	}
 	c.Data["json"] = resp
 	c.ServeJSON()

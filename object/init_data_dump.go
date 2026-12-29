@@ -14,7 +14,12 @@
 
 package object
 
-import "github.com/casdoor/casdoor/util"
+import (
+	"fmt"
+	"os"
+
+	"github.com/casdoor/casdoor/util"
+)
 
 func DumpToFile(filePath string) error {
 	return writeInitDataToFile(filePath)
@@ -46,27 +51,12 @@ func writeInitDataToFile(filePath string) error {
 		return err
 	}
 
-	ldaps, err := GetLdaps("")
-	if err != nil {
-		return err
-	}
-
 	models, err := GetModels("")
 	if err != nil {
 		return err
 	}
 
 	permissions, err := GetPermissions("")
-	if err != nil {
-		return err
-	}
-
-	payments, err := GetPayments("")
-	if err != nil {
-		return err
-	}
-
-	products, err := GetProducts("")
 	if err != nil {
 		return err
 	}
@@ -81,17 +71,7 @@ func writeInitDataToFile(filePath string) error {
 		return err
 	}
 
-	syncers, err := GetSyncers("")
-	if err != nil {
-		return err
-	}
-
 	tokens, err := GetTokens("", "")
-	if err != nil {
-		return err
-	}
-
-	webhooks, err := GetWebhooks("", "")
 	if err != nil {
 		return err
 	}
@@ -111,16 +91,6 @@ func writeInitDataToFile(filePath string) error {
 		return err
 	}
 
-	plans, err := GetPlans("")
-	if err != nil {
-		return err
-	}
-
-	pricings, err := GetPricings("")
-	if err != nil {
-		return err
-	}
-
 	invitations, err := GetInvitations("")
 	if err != nil {
 		return err
@@ -136,12 +106,13 @@ func writeInitDataToFile(filePath string) error {
 		return err
 	}
 
-	subscriptions, err := GetSubscriptions("")
+	thirdPartyLinks := []*ThirdPartyLink{}
+	err = ormer.Engine.Find(&thirdPartyLinks)
 	if err != nil {
 		return err
 	}
 
-	transactions, err := GetTransactions("")
+	keys, err := GetGlobalKeys()
 	if err != nil {
 		return err
 	}
@@ -162,32 +133,35 @@ func writeInitDataToFile(filePath string) error {
 		Users:         users,
 		Certs:         certs,
 		Providers:     providers,
-		Ldaps:         ldaps,
 		Models:        models,
 		Permissions:   permissions,
-		Payments:      payments,
-		Products:      products,
 		Resources:     resources,
 		Roles:         roles,
-		Syncers:       syncers,
 		Tokens:        tokens,
-		Webhooks:      webhooks,
 		Groups:        groups,
 		Adapters:      adapters,
 		Enforcers:     enforcers,
-		Plans:         plans,
-		Pricings:      pricings,
 		Invitations:   invitations,
 		Records:       records,
 		Sessions:      sessions,
-		Subscriptions: subscriptions,
-		Transactions:  transactions,
+
+		ThirdPartyLinks: thirdPartyLinks,
+		Keys:            keys,
 
 		EnforcerPolicies: enforcerPolicies,
 	}
 
 	text := util.StructToJsonFormatted(data)
-	util.WriteStringToPath(text, filePath)
+	// the dump holds secrets, and WriteFile keeps the mode of an existing file
+	err = os.WriteFile(filePath, []byte(text), 0o600)
+	if err != nil {
+		return err
+	}
+	err = os.Chmod(filePath, 0o600)
+	if err != nil {
+		return err
+	}
+	fmt.Println("The export leaves out the password history of the users")
 
 	return nil
 }

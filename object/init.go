@@ -16,7 +16,6 @@ package object
 
 import (
 	"crypto/sha256"
-	"encoding/gob"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -25,7 +24,6 @@ import (
 	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/i18n"
 	"github.com/casdoor/casdoor/util"
-	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/xorm-io/core"
 )
 
@@ -33,10 +31,8 @@ func InitDb() {
 	existed := initBuiltInOrganization()
 	if !existed {
 		initBuiltInPermission()
-		initBuiltInProvider()
 		initBuiltInUser()
 		initBuiltInApplication()
-		initBuiltInLdap()
 	}
 
 	// cert-built-in signs the tokens of the applications without a cert, including app-built-in, so nobody
@@ -53,7 +49,6 @@ func InitDb() {
 	}
 
 	warnPublicBuiltInCert()
-	initWebAuthn()
 }
 
 func GetDefaultAccountItems() []*AccountItem {
@@ -68,8 +63,6 @@ func GetDefaultAccountItems() []*AccountItem {
 		{Name: "User type", Visible: true, ViewRule: "Public", ModifyRule: "Admin"},
 		{Name: "Password", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
 		{Name: "Email", Visible: true, ViewRule: "Public", ModifyRule: "Self"},
-		{Name: "Phone", Visible: true, ViewRule: "Public", ModifyRule: "Self"},
-		{Name: "Country code", Visible: true, ViewRule: "Public", ModifyRule: "Admin"},
 		{Name: "Country/Region", Visible: true, ViewRule: "Public", ModifyRule: "Self"},
 		{Name: "Location", Visible: true, ViewRule: "Public", ModifyRule: "Self"},
 		{Name: "Address", Visible: true, ViewRule: "Public", ModifyRule: "Self"},
@@ -91,7 +84,6 @@ func GetDefaultAccountItems() []*AccountItem {
 		{Name: "Balance", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
 		{Name: "Balance credit", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
 		{Name: "Balance currency", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
-		{Name: "Cart", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
 		{Name: "Transactions", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
 		{Name: "UID number", Visible: true, ViewRule: "Admin", ModifyRule: "Admin"},
 		{Name: "Score", Visible: true, ViewRule: "Public", ModifyRule: "Self"},
@@ -112,7 +104,6 @@ func GetDefaultAccountItems() []*AccountItem {
 		{Name: "Is deleted", Visible: true, ViewRule: "Admin", ModifyRule: "Admin"},
 		{Name: "Multi-factor authentication", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
 		{Name: "MFA items", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
-		{Name: "WebAuthn credentials", Visible: true, ViewRule: "Self", ModifyRule: "Self"},
 		{Name: "Last change password time", Visible: true, ViewRule: "Admin", ModifyRule: "Admin"},
 		{Name: "Deleted time", Visible: true, ViewRule: "Admin", ModifyRule: "Admin"},
 		{Name: "Last signin time", Visible: true, ViewRule: "Self", ModifyRule: "Admin"},
@@ -141,23 +132,20 @@ func initBuiltInOrganization() bool {
 		CreatedTime:        util.GetCurrentTime(),
 		DisplayName:        "Built-in Organization",
 		WebsiteUrl:         "https://example.com",
-		Favicon:            fmt.Sprintf("%s/img/casbin/favicon.ico", conf.GetConfigString("staticBaseUrl")),
 		PasswordType:       "bcrypt",
 		PasswordOptions:    []string{"AtLeast6"},
-		CountryCodes:       []string{"US", "ES", "FR", "DE", "GB", "CN", "JP", "KR", "VN", "ID", "SG", "IN"},
 		DefaultAvatar:      fmt.Sprintf("%s/img/casbin.svg", conf.GetConfigString("staticBaseUrl")),
 		DefaultTokenFormat: "JWT",
 		DefaultTokenFields: []string{},
 		UserTypes:          []string{},
 		Tags:               []string{},
-		Languages:          []string{"en", "es", "fr", "de", "ja", "zh", "vi", "pt", "tr", "pl", "uk"},
+		Languages:          []string{"en"},
 		InitScore:          2000,
 		AccountItems:       GetDefaultAccountItems(),
 		EnableSoftDeletion: false,
 		IsProfilePublic:    false,
 		UseEmailAsUsername: false,
-		EnableTour:         true,
-		DcrPolicy:          "disabled",
+		EnableTour:         false,
 	}
 	_, err = AddOrganization(organization)
 	if err != nil {
@@ -186,8 +174,6 @@ func initBuiltInUser() {
 		DisplayName:       "Admin",
 		Avatar:            fmt.Sprintf("%s/img/casbin.svg", conf.GetConfigString("staticBaseUrl")),
 		Email:             "admin@example.com",
-		Phone:             "12345678910",
-		CountryCode:       "US",
 		Address:           []string{},
 		Affiliation:       "Example Inc.",
 		Tag:               "staff",
@@ -268,13 +254,11 @@ func SetInitAdminPassword(password string, lang string) (bool, error) {
 	}
 
 	user.Password = password
-	user.UpdateUserPassword(organization)
-	user.LastChangePasswordTime = util.GetCurrentTime()
-	user.UpdatedTime = user.LastChangePasswordTime
-	err = user.UpdateUserHash()
-	if err != nil {
+	if err = user.UpdateUserPassword(organization); err != nil {
 		return false, err
 	}
+	user.LastChangePasswordTime = util.GetCurrentTime()
+	user.UpdatedTime = user.LastChangePasswordTime
 
 	affected, err := ormer.Engine.ID(core.PK{user.Owner, user.Name}).Where("password = ?", "").
 		Cols("password", "password_salt", "password_type", "last_change_password_time", "updated_time", "hash").Update(user)
@@ -298,24 +282,17 @@ func initBuiltInApplication() {
 		Owner:          "admin",
 		Name:           "app-built-in",
 		CreatedTime:    util.GetCurrentTime(),
-		DisplayName:    "Casdoor",
+		DisplayName:    "Console",
 		Category:       "Default",
 		Type:           "All",
 		Scopes:         []*ScopeItem{},
-		Logo:           fmt.Sprintf("%s/img/casdoor-logo_1185x256.png", conf.GetConfigString("staticBaseUrl")),
-		HomepageUrl:    "https://casdoor.org",
 		Organization:   "built-in",
 		Cert:           "cert-built-in",
 		EnablePassword: true,
 		EnableSignUp:   true,
-		Providers: []*ProviderItem{
-			{Name: "provider_captcha_default", CanSignUp: false, CanSignIn: false, CanUnlink: false, Prompted: false, SignupGroup: "", Rule: "None", Provider: nil},
-		},
+		Providers:      []*ProviderItem{},
 		SigninMethods: []*SigninMethod{
 			{Name: "Password", DisplayName: "Password", Rule: "All"},
-			{Name: "Verification code", DisplayName: "Verification code", Rule: "All"},
-			{Name: "WebAuthn", DisplayName: "WebAuthn", Rule: "None"},
-			{Name: "Face ID", DisplayName: "Face ID", Rule: "None"},
 		},
 		SignupItems: []*SignupItem{
 			{Name: "ID", Visible: false, Required: true, Prompted: false, Rule: "Random"},
@@ -325,7 +302,6 @@ func initBuiltInApplication() {
 			{Name: "Password", Visible: true, Required: true, Prompted: false, Rule: "None"},
 			{Name: "Confirm password", Visible: true, Required: true, Prompted: false, Rule: "None"},
 			{Name: "Email", Visible: true, Required: true, Prompted: false, Rule: "Normal"},
-			{Name: "Phone", Visible: true, Required: true, Prompted: false, Rule: "None"},
 			{Name: "Agreement", Visible: true, Required: true, Prompted: false, Rule: "None"},
 			{Name: "Languages", Visible: true, Required: false, Prompted: false, Rule: "None"},
 		},
@@ -387,83 +363,6 @@ func warnPublicBuiltInCert() {
 	if hex.EncodeToString(hash[:]) == publicBuiltInPrivateKeySha256 {
 		fmt.Printf("WARNING: the cert: %s signs tokens with the private key published in the Casdoor repository, anyone can forge its tokens, please generate a new key pair for it\n", cert.GetId())
 	}
-}
-
-func initBuiltInLdap() {
-	ldap, err := GetLdap("ldap-built-in")
-	if err != nil {
-		panic(err)
-	}
-
-	if ldap != nil {
-		return
-	}
-
-	ldap = &Ldap{
-		Id:         "ldap-built-in",
-		Owner:      "built-in",
-		ServerName: "BuildIn LDAP Server",
-		Host:       "example.com",
-		Port:       389,
-		Username:   "cn=buildin,dc=example,dc=com",
-		Password:   "",
-		BaseDn:     "ou=BuildIn,dc=example,dc=com",
-		AutoSync:   0,
-		LastSync:   "",
-	}
-	_, err = AddLdap(ldap)
-	if err != nil {
-		panic(err)
-	}
-}
-
-func initBuiltInProvider() {
-	providers := []*Provider{
-		{
-			Owner:       "admin",
-			Name:        "provider_captcha_default",
-			CreatedTime: util.GetCurrentTime(),
-			DisplayName: "Captcha Default",
-			Category:    "Captcha",
-			Type:        "Default",
-		},
-		{
-			Owner:       "admin",
-			Name:        "provider_balance",
-			CreatedTime: util.GetCurrentTime(),
-			DisplayName: "Balance",
-			Category:    "Payment",
-			Type:        "Balance",
-		},
-		{
-			Owner:       "admin",
-			Name:        "provider_payment_dummy",
-			CreatedTime: util.GetCurrentTime(),
-			DisplayName: "Dummy Payment",
-			Category:    "Payment",
-			Type:        "Dummy",
-		},
-	}
-
-	for _, provider := range providers {
-		existingProvider, err := GetProvider(util.GetId("admin", provider.Name))
-		if err != nil {
-			panic(err)
-		}
-
-		if existingProvider != nil {
-			continue
-		}
-
-		_, err = AddProvider(provider)
-		if err != nil {
-			panic(err)
-		}
-	}
-}
-
-func initWebAuthn() {
-	gob.Register(webauthn.SessionData{})
 }
 
 func initBuiltInUserModel() {

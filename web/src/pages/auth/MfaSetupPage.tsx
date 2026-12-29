@@ -10,24 +10,15 @@ import {Loading} from "@/components/common/Loading";
 import {CheckPasswordForm} from "@/components/auth/mfa/CheckPasswordForm";
 import {MfaEnableForm} from "@/components/auth/mfa/MfaEnableForm";
 import {MfaVerifySetupForm} from "@/components/auth/mfa/MfaVerifySetupForm";
-import {
-  EmailMfaType,
-  PushMfaType,
-  RadiusMfaType,
-  SmsMfaType,
-  TotpMfaType,
-} from "@/components/auth/mfa/constants";
+import {EmailMfaType, TotpMfaType} from "@/components/auth/mfa/constants";
 import {useAccount} from "@/hooks/use-account";
 import * as ApplicationBackend from "@/backend/ApplicationBackend";
 import * as MfaBackend from "@/backend/MfaBackend";
 import * as Setting from "@/lib/setting";
 
 const MFA_TYPE_LABELS: {type: string; labelKey: string}[] = [
-  {type: SmsMfaType, labelKey: "mfa:Use SMS"},
   {type: EmailMfaType, labelKey: "mfa:Use Email"},
   {type: TotpMfaType, labelKey: "mfa:Use Authenticator App"},
-  {type: RadiusMfaType, labelKey: "mfa:Use Radius"},
-  {type: PushMfaType, labelKey: "mfa:Use Push Notification"},
 ];
 
 /** The factor the organization marks as "Required", used when the URL carries no "mfaType". */
@@ -53,25 +44,25 @@ export default function MfaSetupPage() {
   const cameFromLogin = (location.state as any)?.from !== undefined;
   const [current, setCurrent] = React.useState(cameFromLogin ? 1 : 0);
   // A "RequiredMfa" sign-in lands here without a "mfaType", so fall back to the
-  // required factor: plain SMS would ask for a phone code the organization never asked for.
+  // required factor, then the first allowed one.
   const [mfaType, setMfaType] = React.useState(
     () =>
       searchParams.get("mfaType") ??
       getRequiredMfaType(account) ??
       Setting.getAllowedMfaTypes(account, account?.organization)[0] ??
-      SmsMfaType,
+      EmailMfaType,
   );
   const [application, setApplication] = React.useState<any>(undefined);
   const [applicationError, setApplicationError] = React.useState<string | null>(null);
   const [mfaProps, setMfaProps] = React.useState<any>(null);
   const [initiating, setInitiating] = React.useState(false);
-  const [verified, setVerified] = React.useState<{dest?: string; countryCode?: string; secret?: string}>({});
+  const [verified, setVerified] = React.useState<{dest?: string; secret?: string}>({});
 
   React.useEffect(() => {
     if (!account) {
       return;
     }
-    // LDAP-synced users can have an empty "signupApplication", so fall back to
+    // imported users can have an empty "signupApplication", so fall back to
     // the user-aware endpoint.
     const applicationName = account.signupApplication ?? localStorage.getItem("applicationName") ?? "";
     const promise = applicationName
@@ -108,6 +99,9 @@ export default function MfaSetupPage() {
           Setting.showMessage("error", `${i18next.t("mfa:Failed to initiate MFA")}: ${res.msg}`);
         }
       })
+      .catch((error: any) =>
+        Setting.showMessage("error", `${i18next.t("general:Failed to connect to server")}: ${error}`),
+      )
       .finally(() => setInitiating(false));
   }, [account, mfaType]);
 
@@ -173,7 +167,7 @@ export default function MfaSetupPage() {
             application={application}
             user={account}
             onSuccess={(res) => {
-              setVerified({dest: res.dest, countryCode: res.countryCode, secret: res.secret});
+              setVerified({dest: res.dest, secret: res.secret});
               setCurrent(2);
             }}
             onFail={(res) =>
@@ -201,14 +195,13 @@ export default function MfaSetupPage() {
           secret={verified.secret ?? mfaProps?.secret}
           recoveryCodes={mfaProps?.recoveryCodes}
           dest={verified.dest}
-          countryCode={verified.countryCode}
           onSuccess={() => {
             Setting.showMessage("success", i18next.t("general:Enabled successfully"));
             // A "RequiredMfa" sign-in parks the URL it wanted to reach here.
             const mfaRedirectUrl = localStorage.getItem("mfaRedirectUrl");
             if (mfaRedirectUrl) {
               // The full page load fetches the account again. Reloading it here would
-              // remount this wizard, which then falls back to SMS as nothing is required anymore.
+              // remount this wizard, which then falls back to another factor as nothing is required anymore.
               localStorage.removeItem("mfaRedirectUrl");
               Setting.goToLink(mfaRedirectUrl);
             } else {

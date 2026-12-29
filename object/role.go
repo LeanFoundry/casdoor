@@ -18,9 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
-	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/i18n"
 	"github.com/casdoor/casdoor/util"
 	"github.com/xorm-io/core"
@@ -161,44 +159,6 @@ func AddRole(role *Role) (bool, error) {
 	return affected != 0, nil
 }
 
-func AddRoles(roles []*Role) bool {
-	if len(roles) == 0 {
-		return false
-	}
-	affected, err := ormer.Engine.Insert(roles)
-	if err != nil {
-		if !strings.Contains(err.Error(), "Duplicate entry") {
-			panic(err)
-		}
-	}
-	return affected != 0
-}
-
-func AddRolesInBatch(roles []*Role) bool {
-	batchSize := conf.GetConfigBatchSize()
-
-	if len(roles) == 0 {
-		return false
-	}
-
-	affected := false
-	for i := 0; i < len(roles); i += batchSize {
-		start := i
-		end := i + batchSize
-		if end > len(roles) {
-			end = len(roles)
-		}
-
-		tmp := roles[start:end]
-		fmt.Printf("The syncer adds roles: [%d - %d]\n", start, end)
-		if AddRoles(tmp) {
-			affected = true
-		}
-	}
-
-	return affected
-}
-
 func deleteRole(role *Role) (bool, error) {
 	affected, err := ormer.Engine.ID(core.PK{role.Owner, role.Name}).Delete(&Role{})
 	if err != nil {
@@ -223,7 +183,35 @@ func DeleteRole(role *Role) (bool, error) {
 		}
 	}
 
+	err = removeRoleFromRoles(roleId)
+	if err != nil {
+		return false, err
+	}
+
 	return deleteRole(role)
+}
+
+// removeRoleFromRoles takes a deleted role out of its parent roles, so that a new role of the same
+// name doesn't inherit their permissions
+func removeRoleFromRoles(roleId string) error {
+	roles := []*Role{}
+	err := ormer.Engine.Find(&roles)
+	if err != nil {
+		return err
+	}
+
+	for _, role := range roles {
+		if !util.InSlice(role.Roles, roleId) {
+			continue
+		}
+
+		role.Roles = util.DeleteVal(role.Roles, roleId)
+		_, err = ormer.Engine.ID(core.PK{role.Owner, role.Name}).Cols("roles").Update(role)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (role *Role) GetId() string {
@@ -264,7 +252,7 @@ func getRolesByUserInternal(userId string) ([]*Role, map[string][]string, error)
 			}
 		}
 
-		if len(roleSources) != 0 {
+		if role.IsEnabled && len(roleSources) != 0 {
 			res = append(res, role)
 			sources[role.GetId()] = roleSources
 		}
@@ -427,59 +415,57 @@ func GetAncestorRoles(roleIds ...string) ([]*Role, error) {
 		return []*Role{}, nil
 	}
 
-	visited := map[string]bool{}
+	contained := map[string]bool{}
 	for _, roleId := range roleIds {
-		visited[roleId] = true
+		contained[roleId] = true
 	}
 
 	owner, _ := util.GetOwnerAndNameFromIdNoCheck(roleIds[0])
 
-	allRoles, err := GetRoles(owner)
+	allRoles, err := getEnabledRoles(owner)
 	if err != nil {
 		return nil, err
 	}
 
-	roleMap := map[string]*Role{}
-	for _, r := range allRoles {
-		roleMap[r.GetId()] = r
+	// repeat until no role is added: the result must not depend on the order of the roles
+	for changed := true; changed; {
+		changed = false
+		for _, r := range allRoles {
+			if contained[r.GetId()] {
+				continue
+			}
+
+			for _, subRole := range r.Roles {
+				if contained[subRole] {
+					contained[r.GetId()] = true
+					changed = true
+					break
+				}
+			}
+		}
 	}
 
-	// find all the roles that contain father roles
 	res := []*Role{}
 	for _, r := range allRoles {
-		isContain, ok := visited[r.GetId()]
-		if isContain {
+		if contained[r.GetId()] {
 			res = append(res, r)
-		} else if !ok {
-			rId := r.GetId()
-			visited[rId] = containsRole(r, roleMap, visited, roleIds...)
-			if visited[rId] {
-				res = append(res, r)
-			}
 		}
 	}
 	return res, nil
 }
 
-// containsRole is a helper function to check if a roles is related to any role in the given list roles
-func containsRole(role *Role, roleMap map[string]*Role, visited map[string]bool, roleIds ...string) bool {
-	roleId := role.GetId()
-	if isContain, ok := visited[roleId]; ok {
-		return isContain
+// getEnabledRoles returns the roles of the owner that grant anything
+func getEnabledRoles(owner string) ([]*Role, error) {
+	roles, err := GetRoles(owner)
+	if err != nil {
+		return nil, err
 	}
 
-	visited[role.GetId()] = false
-
-	for _, subRole := range role.Roles {
-		if util.HasString(roleIds, subRole) {
-			return true
-		}
-
-		r, ok := roleMap[subRole]
-		if ok && containsRole(r, roleMap, visited, roleIds...) {
-			return true
+	res := []*Role{}
+	for _, role := range roles {
+		if role.IsEnabled {
+			res = append(res, role)
 		}
 	}
-
-	return false
+	return res, nil
 }

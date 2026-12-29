@@ -9,19 +9,17 @@ import * as AdapterBackend from "@/backend/AdapterBackend";
 import * as Setting from "@/lib/setting";
 
 export const DATABASE_TYPES = [
-  {id: "mysql", name: "MySQL"},
   {id: "postgres", name: "PostgreSQL"},
-  {id: "mssql", name: "SQL Server"},
-  {id: "oracle", name: "Oracle"},
+  {id: "CockroachDB", name: "CockroachDB"},
   {id: "sqlite3", name: "Sqlite 3"},
 ];
 
 /** the fields the "Use same DB" switch fills in or clears, see web/src/AdapterEditPage.js */
 const OWN_DB_DEFAULTS = {
   type: "Database",
-  databaseType: "mysql",
+  databaseType: "postgres",
   host: "localhost",
-  port: 3306,
+  port: 5432,
   user: "root",
   password: "123456",
   database: "dbName",

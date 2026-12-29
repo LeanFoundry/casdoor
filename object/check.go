@@ -26,7 +26,6 @@ import (
 	"github.com/casdoor/casdoor/form"
 	"github.com/casdoor/casdoor/i18n"
 	"github.com/casdoor/casdoor/util"
-	goldap "github.com/go-ldap/ldap/v3"
 )
 
 const (
@@ -34,20 +33,16 @@ const (
 	DefaultFailedSigninFrozenTime = 15
 )
 
+var (
+	// bcrypt, argon2id and pbkdf2-django
+	strongHashRegex = regexp.MustCompile(`^(\$2[abxy]?\$\d{2}\$[./A-Za-z0-9]{53}|\$argon2(id|i|d)\$.+|pbkdf2_sha256\$\d+\$.+)$`)
+	// the hex digests of md5, sha256 and sha512, and the base64 of pbkdf2-salt
+	weakHashRegex = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{128}|[A-Za-z0-9+/]{86}==)$`)
+)
+
 func CheckUserSignup(application *Application, organization *Organization, authForm *form.AuthForm, lang string) string {
 	if organization == nil {
 		return i18n.Translate(lang, "check:Organization does not exist")
-	}
-
-	// Normalize the phone number before the duplication checks below
-	if authForm.Phone != "" {
-		normalizedPhone, normalizedCountryCode, ok := util.GetNormalizedPhone(authForm.Phone, authForm.CountryCode)
-		if !ok {
-			return i18n.Translate(lang, "check:Phone number is invalid")
-		}
-
-		authForm.Phone = normalizedPhone
-		authForm.CountryCode = normalizedCountryCode
 	}
 
 	if application.IsSignupItemVisible("Username") {
@@ -77,9 +72,6 @@ func CheckUserSignup(application *Application, organization *Organization, authF
 				return i18n.Translate(lang, "check:Email already exists")
 			}
 		}
-		if HasUserByPhoneAndCountryCode(organization.Name, authForm.Phone, authForm.CountryCode) {
-			return i18n.Translate(lang, "check:Phone already exists")
-		}
 	}
 
 	if application.IsSignupItemVisible("Password") {
@@ -100,22 +92,6 @@ func CheckUserSignup(application *Application, organization *Organization, authF
 				return i18n.Translate(lang, "check:Email already exists")
 			} else if !util.IsEmailValid(authForm.Email) {
 				return i18n.Translate(lang, "check:Email is invalid")
-			}
-		}
-	}
-
-	if application.IsSignupFieldVisible("Phone") {
-		if authForm.Phone == "" {
-			if application.IsSignupItemRequired("Phone") {
-				return i18n.Translate(lang, "check:Phone cannot be empty")
-			}
-		} else {
-			if HasUserByPhoneAndCountryCode(organization.Name, authForm.Phone, authForm.CountryCode) {
-				return i18n.Translate(lang, "check:Phone already exists")
-			} else if !util.IsPhoneAllowInRegin(authForm.CountryCode, organization.CountryCodes) {
-				return i18n.Translate(lang, "check:Your region is not allow to signup by phone")
-			} else if !util.IsPhoneValid(authForm.Phone, authForm.CountryCode) {
-				return i18n.Translate(lang, "check:Phone number is invalid")
 			}
 		}
 	}
@@ -206,7 +182,7 @@ func CheckInvitationCode(application *Application, organization *Organization, a
 		if invitation.Application != application.Name && invitation.Application != "All" {
 			continue
 		}
-		if isValid, msg := invitation.IsInvitationCodeValid(application, authForm.InvitationCode, authForm.Username, authForm.Email, authForm.Phone, lang); isValid {
+		if isValid, msg := invitation.IsInvitationCodeValid(application, authForm.InvitationCode, authForm.Username, authForm.Email, lang); isValid {
 			return invitation, msg
 		} else if msg != "" && errMsg == "" {
 			errMsg = msg
@@ -265,6 +241,11 @@ func CheckPassword(user *User, password string, lang string, options ...bool) er
 		enableCaptcha = options[0]
 	}
 
+	defer lockTries("signin:" + user.GetId())()
+	if err := reloadSigninErrorInfo(user); err != nil {
+		return err
+	}
+
 	// check the login error times
 	if !enableCaptcha {
 		err := checkSigninErrorTimes(user, lang)
@@ -296,7 +277,7 @@ func CheckPassword(user *User, password string, lang string, options ...bool) er
 	}
 
 	if organization.MasterPassword != "" {
-		if password == organization.MasterPassword || credManager.IsPasswordCorrect(password, organization.MasterPassword, organization.PasswordSalt) {
+		if isMasterPassword(password, organization, credManager) {
 			return resetUserSigninErrorTimes(user)
 		}
 	}
@@ -307,28 +288,39 @@ func CheckPassword(user *User, password string, lang string, options ...bool) er
 
 	isOutdated := organization.PasswordType != "" && passwordType != organization.PasswordType
 	if isOutdated {
+		storedHash := user.Password
 		user.Password = password
-		user.UpdateUserPassword(organization)
-		_, err = UpdateUser(user.GetId(), user, []string{"password", "password_type", "password_salt"}, true)
-		if err != nil {
-			return err
+		// a password that the new type can't hash keeps its old hash
+		if user.UpdateUserPassword(organization) != nil {
+			user.Password = storedHash
+		} else {
+			_, err = UpdateUser(user.GetId(), user, []string{"password", "password_type", "password_salt"}, true)
+			if err != nil {
+				return err
+			}
 		}
 	}
 
 	return resetUserSigninErrorTimes(user)
 }
 
-func CheckPasswordComplexityByOrg(organization *Organization, password string, lang string, username ...string) string {
-	errorMsg := checkPasswordComplexity(password, organization.PasswordOptions, lang)
-	if errorMsg != "" {
-		return errorMsg
+// isMasterPassword checks password against the master password, which is stored unhashed when it
+// was saved without a hashed password type
+func isMasterPassword(password string, organization *Organization, credManager cred.CredManager) bool {
+	stored := organization.MasterPassword
+	if password == stored {
+		isUnhashedType := organization.PasswordType == "" || organization.PasswordType == "plain"
+		return !strongHashRegex.MatchString(stored) && (isUnhashedType || !weakHashRegex.MatchString(stored))
 	}
+	return credManager.IsPasswordCorrect(password, stored, organization.PasswordSalt)
+}
 
-	name := ""
-	if len(username) > 0 {
-		name = username[0]
+func CheckPasswordComplexityByOrg(organization *Organization, password string, lang string, username ...string) string {
+	// bcrypt takes no more than 72 bytes
+	if organization.PasswordType == "bcrypt" && len(password) > 72 {
+		return i18n.Translate(lang, "check:The password must not be longer than 72 bytes")
 	}
-	return checkPasswordSecurityPolicy(organization, password, name, lang)
+	return checkPasswordComplexity(password, organization.PasswordOptions, lang)
 }
 
 func CheckPasswordComplexity(user *User, password string, lang string) string {
@@ -336,81 +328,8 @@ func CheckPasswordComplexity(user *User, password string, lang string) string {
 	return CheckPasswordComplexityByOrg(organization, password, lang, user.Name)
 }
 
-func CheckLdapUserPassword(user *User, password string, lang string, options ...bool) error {
-	enableCaptcha := false
-	if len(options) > 0 {
-		enableCaptcha = options[0]
-	}
-
-	// check the login error times
-	if !enableCaptcha {
-		err := checkSigninErrorTimes(user, lang)
-		if err != nil {
-			return err
-		}
-	}
-
-	ldaps, err := GetLdaps(user.Owner)
-	if err != nil {
-		return err
-	}
-
-	ldapLoginSuccess := false
-	hit := false
-
-	for _, ldapServer := range ldaps {
-		conn, err := ldapServer.GetLdapConn()
-		if err != nil {
-			continue
-		}
-
-		searchReq := goldap.NewSearchRequest(ldapServer.BaseDn, goldap.ScopeWholeSubtree, goldap.NeverDerefAliases,
-			0, 0, false, ldapServer.buildAuthFilterString(user), []string{}, nil)
-
-		searchResult, err := conn.Conn.Search(searchReq)
-		if err != nil {
-			conn.Close()
-			return err
-		}
-
-		if len(searchResult.Entries) == 0 {
-			conn.Close()
-			continue
-		}
-		if len(searchResult.Entries) > 1 {
-			conn.Close()
-			return errors.New(i18n.Translate(lang, "check:Multiple accounts with same uid, please check your ldap server"))
-		}
-
-		hit = true
-		dn := searchResult.Entries[0].DN
-		if err = conn.Conn.Bind(dn, password); err == nil {
-			ldapLoginSuccess = true
-			conn.Close()
-			break
-		}
-
-		conn.Close()
-	}
-
-	if !ldapLoginSuccess {
-		if !hit {
-			return fmt.Errorf("user not exist")
-		}
-		return recordSigninErrorInfo(user, lang, enableCaptcha)
-	}
-	return resetUserSigninErrorTimes(user)
-}
-
 func CheckUserPassword(organization string, username string, password string, lang string, options ...bool) (*User, error) {
-	enableCaptcha := false
-	isSigninViaLdap := false
-	isPasswordWithLdapEnabled := false
-	if len(options) > 0 {
-		enableCaptcha = options[0]
-		isSigninViaLdap = options[1]
-		isPasswordWithLdapEnabled = options[2]
-	}
+	enableCaptcha := len(options) > 0 && options[0]
 	user, err := GetUserByFields(organization, username)
 	if err != nil {
 		return nil, err
@@ -429,36 +348,14 @@ func CheckUserPassword(organization string, username string, password string, la
 		return nil, newSigninError(SigninReasonAccountDisabled, i18n.Translate(lang, "check:Guest users must upgrade their account by setting a username and password before they can sign in directly"))
 	}
 
-	if isSigninViaLdap {
-		if user.Ldap == "" {
-			return nil, fmt.Errorf(i18n.Translate(lang, "check:The user: %s doesn't exist in LDAP server"), username)
-		}
+	err = CheckPassword(user, password, lang, enableCaptcha)
+	if err != nil {
+		return nil, err
 	}
 
-	if user.Ldap != "" {
-		if !isSigninViaLdap && !isPasswordWithLdapEnabled {
-			return nil, errors.New(i18n.Translate(lang, "check:password or code is incorrect"))
-		}
-
-		// only for LDAP users
-		err = CheckLdapUserPassword(user, password, lang, enableCaptcha)
-		if err != nil {
-			if err.Error() == "user not exist" {
-				return nil, fmt.Errorf(i18n.Translate(lang, "check:The user: %s doesn't exist in LDAP server"), username)
-			}
-
-			return nil, err
-		}
-	} else {
-		err = CheckPassword(user, password, lang, enableCaptcha)
-		if err != nil {
-			return nil, err
-		}
-
-		err = checkPasswordExpired(user, lang)
-		if err != nil {
-			return nil, err
-		}
+	err = checkPasswordExpired(user, lang)
+	if err != nil {
+		return nil, err
 	}
 
 	return user, nil
@@ -537,20 +434,18 @@ func CheckApiPermission(userId string, organization string, path string, method 
 		userHit := permission.isUserHit(userId)
 		groupHit := permission.isGroupHit(userId)
 		roleHit := permission.isRoleHit(userId)
-		if (groupHit || roleHit) && !isRbacAllowed() {
-			return false, requireRbac()
-		}
-
-		if !userHit && !groupHit && !roleHit {
+		isCovered := permission.coversAction(method)
+		if !userHit && !groupHit && !roleHit || !isCovered && permission.Effect != "Allow" {
 			if permission.Effect == "Allow" {
 				allowPermissionCount += 1
-			} else {
+			} else if isCovered {
 				denyPermissionCount += 1
 			}
 			continue
 		}
+		previousAllowCount := allowCount
 
-		enforcer, err := getPermissionEnforcer(permission)
+		enforcer, err := getDecisionEnforcer(permission)
 		if err != nil {
 			return false, err
 		}
@@ -624,6 +519,11 @@ func CheckApiPermission(userId string, organization string, path string, method 
 				}
 			}
 		}
+
+		// the model may still allow an action that isn't listed; if not, the user counts as unlisted
+		if !isCovered && allowCount == previousAllowCount {
+			allowPermissionCount += 1
+		}
 	}
 
 	// Deny-override, if one deny is found, then deny
@@ -654,20 +554,13 @@ func IsUserOfApplication(user *User, application *Application) (bool, error) {
 	return organization != nil && organization.DefaultApplication == application.Name && application.Organization == "built-in", nil
 }
 
-func CheckPasswordOnlySignin(user *User, clientIp string, lang string) error {
+func CheckPasswordOnlySignin(user *User, lang string) error {
 	organization, err := GetOrganizationByUser(user)
 	if err != nil {
 		return err
 	}
 	if organization != nil && organization.DisableSignin {
 		return fmt.Errorf(i18n.Translate(lang, "auth:The organization: %s has disabled users to signin"), organization.Name)
-	}
-
-	if clientIp != "" {
-		err = CheckEntryIp(clientIp, user, nil, organization, lang)
-		if err != nil {
-			return err
-		}
 	}
 
 	if user.NeedUpdatePassword || IsNeedPromptMfa(organization, user) {
@@ -714,7 +607,7 @@ func CheckApplicationSignin(application *Application, user *User, clientIp strin
 	// "dcr" and "cimd" tell how a client registered, they don't limit who may sign in
 	accessTags := []string{}
 	for _, tag := range application.Tags {
-		if tag != "dcr" && tag != cimdTag {
+		if tag != "dcr" && tag != "cimd" {
 			accessTags = append(accessTags, tag)
 		}
 	}
@@ -783,20 +676,18 @@ func CheckLoginPermission(userId string, application *Application) (bool, error)
 		userHit := permission.isUserHit(userId)
 		groupHit := permission.isGroupHit(userId)
 		roleHit := permission.isRoleHit(userId)
-		if (groupHit || roleHit) && !isRbacAllowed() {
-			return false, requireRbac()
-		}
-
-		if !userHit && !groupHit && !roleHit {
+		isCovered := permission.coversAction("Read")
+		if !userHit && !groupHit && !roleHit || !isCovered && permission.Effect != "Allow" {
 			if permission.Effect == "Allow" {
 				allowPermissionCount += 1
-			} else {
+			} else if isCovered {
 				denyPermissionCount += 1
 			}
 			continue
 		}
+		previousAllowCount := allowCount
 
-		enforcer, err := getPermissionEnforcer(permission)
+		enforcer, err := getDecisionEnforcer(permission)
 		if err != nil {
 			return false, err
 		}
@@ -869,6 +760,11 @@ func CheckLoginPermission(userId string, application *Application) (bool, error)
 					}
 				}
 			}
+		}
+
+		// the model may still allow an action that isn't listed; if not, the user counts as unlisted
+		if !isCovered && allowCount == previousAllowCount {
+			allowPermissionCount += 1
 		}
 	}
 
@@ -948,27 +844,9 @@ func CheckUpdateUser(oldUser, user *User, lang string) string {
 			return i18n.Translate(lang, "check:Username already exists")
 		}
 	}
-	if oldUser.Email != user.Email {
+	if !strings.EqualFold(oldUser.Email, user.Email) {
 		if HasUserByField(user.Owner, "email", user.Email) {
 			return i18n.Translate(lang, "check:Email already exists")
-		}
-	}
-	if oldUser.Phone != user.Phone || oldUser.CountryCode != user.CountryCode {
-		if user.Phone != "" {
-			normalizedPhone, normalizedCountryCode, ok := util.GetNormalizedPhone(user.Phone, user.GetCountryCode(""))
-			if !ok {
-				return i18n.Translate(lang, "check:Phone number is invalid")
-			}
-
-			user.Phone = normalizedPhone
-			user.CountryCode = normalizedCountryCode
-		}
-
-		// The normalization may have turned the new phone number into the old one
-		if oldUser.Phone != user.Phone || oldUser.CountryCode != user.CountryCode {
-			if HasUserByPhoneAndCountryCode(user.Owner, user.Phone, user.CountryCode) {
-				return i18n.Translate(lang, "check:Phone already exists")
-			}
 		}
 	}
 	if oldUser.IpWhitelist != user.IpWhitelist {

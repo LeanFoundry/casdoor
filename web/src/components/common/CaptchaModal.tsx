@@ -46,14 +46,13 @@ export function CaptchaModal({
   const [captchaType, setCaptchaType] = React.useState("none");
   const [clientId, setClientId] = React.useState("");
   const [clientSecret, setClientSecret] = React.useState("");
-  const [subType, setSubType] = React.useState("");
-  const [clientId2, setClientId2] = React.useState("");
-  const [clientSecret2, setClientSecret2] = React.useState("");
   const [challengeUrl, setChallengeUrl] = React.useState("");
 
   const [open, setOpen] = React.useState(false);
   const [captchaImg, setCaptchaImg] = React.useState("");
   const [captchaToken, setCaptchaToken] = React.useState("");
+  // a widget with the same site key keeps its used token, a new key draws it again
+  const [widgetKey, setWidgetKey] = React.useState(0);
   const defaultInputRef = React.useRef<HTMLInputElement>(null);
 
   const handleOk = React.useCallback(
@@ -87,16 +86,16 @@ export function CaptchaModal({
             defaultInputRef.current?.focus();
           }
         } else {
-          // the Aliyun popup brings its own full-screen overlay, so our dialog
-          // would only wrap it in an empty box
-          setOpen(!(res.type === "Aliyun Captcha" && res.subType === "Popup"));
+          setOpen(true);
           setCaptchaType(res.type);
           setClientId(res.clientId);
           setClientSecret(res.clientSecret);
-          setSubType(res.subType);
-          setClientId2(res.clientId2);
-          setClientSecret2(res.clientSecret2);
           setChallengeUrl(res.challengeUrl ?? "");
+          setWidgetKey((key) => key + 1);
+          setCaptchaToken("");
+          if (noModal) {
+            onUpdateToken?.(res.type, "", res.clientSecret);
+          }
         }
       });
     },
@@ -187,15 +186,11 @@ export function CaptchaModal({
     ) : (
       <div className="flex justify-center">
         <CaptchaWidget
+          key={widgetKey}
           captchaType={captchaType}
-          subType={subType}
           siteKey={clientId}
-          clientSecret={clientSecret}
-          clientId2={clientId2}
-          clientSecret2={clientSecret2}
           challengeUrl={challengeUrl}
           onChange={onTokenChange}
-          onCancel={handleCancel}
         />
       </div>
     );
@@ -205,34 +200,28 @@ export function CaptchaModal({
   }
 
   const okDisabled = captchaType === "Default" && !/^\d{5}$/.test(captchaToken);
-  const isAliyunPopup = captchaType === "Aliyun Captcha" && subType === "Popup";
 
   return (
-    <>
-      {/* the popup positions itself against the viewport, so it only needs an
-          anchor that takes no space in the caller's layout */}
-      {visible && isAliyunPopup ? <div className="absolute h-0 w-0">{renderCaptcha()}</div> : null}
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!next) {
-            handleCancel();
-          }
-          setOpen(next);
-        }}
-      >
-        <DialogContent className="sm:max-w-[350px]">
-          <DialogHeader>
-            <DialogTitle>{i18next.t("general:Captcha")}</DialogTitle>
-          </DialogHeader>
-          <div className="py-2">{renderCaptcha()}</div>
-          {captchaType === "Default" ? (
-            <Button disabled={okDisabled} onClick={() => handleOk()}>
-              {i18next.t("general:OK")}
-            </Button>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          handleCancel();
+        }
+        setOpen(next);
+      }}
+    >
+      <DialogContent className="sm:max-w-[350px]">
+        <DialogHeader>
+          <DialogTitle>{i18next.t("general:Captcha")}</DialogTitle>
+        </DialogHeader>
+        <div className="py-2">{renderCaptcha()}</div>
+        {captchaType === "Default" ? (
+          <Button disabled={okDisabled} onClick={() => handleOk()}>
+            {i18next.t("general:OK")}
+          </Button>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }

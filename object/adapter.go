@@ -18,6 +18,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/util"
@@ -193,7 +195,13 @@ func dropSameDbAdapterTable(adapter *Adapter) error {
 		return nil
 	}
 
-	return ormer.Engine.DropTables(table)
+	err = ormer.Engine.DropTables(table)
+	if err != nil {
+		return err
+	}
+
+	forgetRuleAdapters(table)
+	return nil
 }
 
 func isCasbinRuleColumns(columns []string) bool {
@@ -213,53 +221,88 @@ func (adapter *Adapter) GetId() string {
 	return fmt.Sprintf("%s/%s", adapter.Owner, adapter.Name)
 }
 
+type ruleAdapterKey struct {
+	engine *xorm.Engine
+	table  string
+}
+
+var (
+	ruleAdapters    sync.Map // ruleAdapterKey -> *xormadapter.Adapter
+	externalEngines sync.Map // driver and data source name -> *xorm.Engine
+)
+
+// getRuleAdapter is xormadapter.NewAdapterByEngineWithTableName(), which syncs the table's schema, run
+// once per table. Each caller gets a copy, because loading a filtered policy writes to the adapter.
+func getRuleAdapter(engine *xorm.Engine, tableName string, tablePrefix string) (*xormadapter.Adapter, error) {
+	key := ruleAdapterKey{engine: engine, table: tablePrefix + tableName}
+	cached, ok := ruleAdapters.Load(key)
+	if !ok {
+		adapter, err := xormadapter.NewAdapterByEngineWithTableName(engine, tableName, tablePrefix)
+		if err != nil {
+			return nil, err
+		}
+		cached, _ = ruleAdapters.LoadOrStore(key, adapter)
+	}
+
+	res := *cached.(*xormadapter.Adapter)
+	return &res, nil
+}
+
+// forgetRuleAdapters makes the next getRuleAdapter() create the dropped table again
+func forgetRuleAdapters(table string) {
+	ruleAdapters.Range(func(key, value interface{}) bool {
+		if strings.EqualFold(key.(ruleAdapterKey).table, table) {
+			ruleAdapters.Delete(key)
+		}
+		return true
+	})
+}
+
 func (adapter *Adapter) InitAdapter() error {
 	if adapter.Adapter != nil && adapter.engine != nil {
 		return nil
 	}
 
-	var driverName string
-	var dataSourceName string
 	if adapter.UseSameDb || adapter.isBuiltIn() {
-		driverName = conf.GetConfigString("driverName")
-		dataSourceName = conf.GetConfigString("dataSourceName")
-		if conf.GetConfigString("driverName") == "mysql" {
-			dataSourceName = dataSourceName + conf.GetConfigString("dbName")
-		} else if driverName == "sqlite3" {
-			driverName = "sqlite"
-		}
-	} else {
-		driverName = adapter.DatabaseType
-		if driverName == "sqlite3" {
-			driverName = "sqlite"
-		}
-		if driverName != "sqlite" {
-			err := checkDataSourceFields(map[string]string{"host": adapter.Host, "user": adapter.User, "database": adapter.Database})
-			if err != nil {
-				return err
-			}
-		}
-		err := checkTenantAdapterHost(adapter)
+		xa, err := getRuleAdapter(ormer.Engine, adapter.Table, "")
 		if err != nil {
 			return err
 		}
-		switch driverName {
-		case "mssql":
-			dataSourceName = getMssqlDataSourceName(adapter.User, adapter.Password, adapter.Host, adapter.Port, adapter.Database)
-		case "mysql":
-			dataSourceName = fmt.Sprintf("%s:%s@tcp(%s:%d)/%s", adapter.User,
-				adapter.Password, adapter.Host, adapter.Port, adapter.Database)
-		case "postgres":
-			dataSourceName = fmt.Sprintf("user=%s password=%s host=%s port=%d sslmode=disable dbname=%s", adapter.User,
-				quotePostgresDataSourceValue(adapter.Password), adapter.Host, adapter.Port, adapter.Database)
-		case "CockroachDB":
-			dataSourceName = fmt.Sprintf("user=%s password=%s host=%s port=%d sslmode=disable dbname=%s serial_normalization=virtual_sequence",
-				adapter.User, quotePostgresDataSourceValue(adapter.Password), adapter.Host, adapter.Port, adapter.Database)
-		case "sqlite":
-			dataSourceName = fmt.Sprintf("file:%s", adapter.Host)
-		default:
-			return fmt.Errorf("unsupported database type: %s", adapter.DatabaseType)
+
+		adapter.engine = ormer.Engine
+		adapter.Adapter = xa
+		return nil
+	}
+
+	driverName := adapter.DatabaseType
+	if driverName == "sqlite3" {
+		driverName = "sqlite"
+	}
+	if driverName != "sqlite" {
+		err := checkDataSourceFields(map[string]string{"host": adapter.Host, "user": adapter.User, "database": adapter.Database})
+		if err != nil {
+			return err
 		}
+	}
+	err := checkTenantAdapterHost(adapter)
+	if err != nil {
+		return err
+	}
+
+	var dataSourceName string
+	switch driverName {
+	case "postgres":
+		dataSourceName = fmt.Sprintf("user=%s password=%s host=%s port=%d sslmode=disable dbname=%s", adapter.User,
+			quotePostgresDataSourceValue(adapter.Password), adapter.Host, adapter.Port, adapter.Database)
+	case "CockroachDB":
+		// CockroachDB speaks the Postgres protocol
+		driverName = "postgres"
+		dataSourceName = fmt.Sprintf("user=%s password=%s host=%s port=%d sslmode=disable dbname=%s serial_normalization=virtual_sequence",
+			adapter.User, quotePostgresDataSourceValue(adapter.Password), adapter.Host, adapter.Port, adapter.Database)
+	case "sqlite":
+		dataSourceName = fmt.Sprintf("file:%s", adapter.Host)
+	default:
+		return fmt.Errorf("unsupported database type: %s", adapter.DatabaseType)
 	}
 
 	if !isCloudIntranet {
@@ -267,23 +310,28 @@ func (adapter *Adapter) InitAdapter() error {
 	}
 
 	dataSourceName = conf.ReplaceDataSourceNameByDocker(dataSourceName)
-	engine, err := xorm.NewEngine(driverName, dataSourceName)
-	if err != nil {
-		return err
-	}
 
-	if (adapter.UseSameDb || adapter.isBuiltIn()) && driverName == "postgres" {
-		schema := util.GetValueFromDataSourceName("search_path", dataSourceName)
-		if schema != "" {
-			engine.SetSchema(schema)
+	// one pool per database, kept for the life of the process
+	engineKey := driverName + " " + dataSourceName
+	cached, ok := externalEngines.Load(engineKey)
+	if !ok {
+		engine, err := xorm.NewEngine(driverName, dataSourceName)
+		if err != nil {
+			return err
+		}
+		engine.DB().SetConnMaxIdleTime(time.Minute)
+
+		var loaded bool
+		cached, loaded = externalEngines.LoadOrStore(engineKey, engine)
+		if loaded {
+			_ = engine.Close()
 		}
 	}
+	engine := cached.(*xorm.Engine)
 
-	tableName := adapter.Table
-
-	xa, err := xormadapter.NewAdapterByEngineWithTableName(engine, tableName, "")
+	// no cache for the table: it can be dropped outside of Casdoor
+	xa, err := xormadapter.NewAdapterByEngineWithTableName(engine, adapter.Table, "")
 	if err != nil {
-		_ = engine.Close()
 		return err
 	}
 
@@ -311,6 +359,14 @@ func adapterChangeTrigger(owner string, oldName string, newName string) error {
 		return err
 	}
 
+	// permission.Adapter holds the full id, or only the name when it was set through the API
+	permission := &Permission{Adapter: util.GetId(owner, newName)}
+	_, err = session.Where("owner=?", owner).In("adapter", util.GetId(owner, oldName), oldName).Cols("adapter").Update(permission)
+	if err != nil {
+		session.Rollback()
+		return err
+	}
+
 	return session.Commit()
 }
 
@@ -329,6 +385,18 @@ func CheckSameDbAdapterTable(adapter *Adapter) error {
 	table := getSameDbAdapterTable(adapter)
 	if !util.FilterSQLIdentifier(table) {
 		return fmt.Errorf("the table: %s is not a valid table name", table)
+	}
+
+	// a table that doesn't exist yet may already be named by another organization's adapter
+	sameDbAdapters := []*Adapter{}
+	err := ormer.Engine.Where("use_same_db = ?", true).Find(&sameDbAdapters)
+	if err != nil {
+		return err
+	}
+	for _, otherAdapter := range sameDbAdapters {
+		if otherAdapter.Owner != adapter.Owner && strings.EqualFold(getSameDbAdapterTable(otherAdapter), table) {
+			return fmt.Errorf("the table: %s is already used by Casdoor or another organization", table)
+		}
 	}
 
 	existed, err := ormer.Engine.IsTableExist(table)

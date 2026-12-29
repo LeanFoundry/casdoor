@@ -17,7 +17,6 @@ package routers
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/beego/beego/v2/server/web/context"
@@ -27,11 +26,8 @@ var forbiddenChars = `/?:#&%=+;`
 
 // these add APIs either generate the name themselves or have no name field
 var addPathsWithoutName = map[string]bool{
-	"/api/add-ldap":           true,
 	"/api/add-policy":         true,
-	"/api/add-record":         true,
 	"/api/add-ticket-message": true,
-	"/api/add-transaction":    true,
 }
 
 func FieldValidationFilter(ctx *context.Context) {
@@ -44,12 +40,11 @@ func FieldValidationFilter(ctx *context.Context) {
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(ctx.Request.Body)
-	if err != nil || len(bodyBytes) == 0 {
+	// not the body stream: the authorization filter has already read it for a form content type
+	bodyBytes := ctx.Input.RequestBody
+	if len(bodyBytes) == 0 {
 		return
 	}
-
-	ctx.Request.Body = io.NopCloser(strings.NewReader(string(bodyBytes)))
 
 	var requestData struct {
 		Name string `json:"name"`

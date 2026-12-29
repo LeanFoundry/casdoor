@@ -36,7 +36,7 @@ export function PolicyTable({enforcer, modelCfg, mode}: PolicyTableProps) {
   const [editingIndex, setEditingIndex] = React.useState<number | null>(null);
   const [oldPolicy, setOldPolicy] = React.useState<Policy | null>(null);
   const [adding, setAdding] = React.useState(false);
-  const [page, setPage] = React.useState(1);
+  const [selectedPage, setPage] = React.useState(1);
 
   const isBuiltIn = Setting.builtInObject(enforcer);
   const canSync = enforcer.model !== "" && enforcer.adapter !== "";
@@ -74,9 +74,11 @@ export function PolicyTable({enforcer, modelCfg, mode}: PolicyTableProps) {
   }
 
   const columnTitles = modelCfg["p"] ? modelCfg["p"].split(",") : COLUMN_KEYS;
+  const pageCount = Math.max(1, Math.ceil(policies.length / PAGE_SIZE));
+  // deleting the last policy of a page leaves that page behind
+  const page = Math.min(selectedPage, pageCount);
   const start = (page - 1) * PAGE_SIZE;
   const rows = policies.slice(start, start + PAGE_SIZE);
-  const pageCount = Math.max(1, Math.ceil(policies.length / PAGE_SIZE));
 
   const updateField = (index: number, field: string, value: string) => {
     setPolicies((prev) => {

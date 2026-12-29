@@ -49,39 +49,6 @@ var exchangeRates = map[string]float64{
 	"VND": 24500.00,
 }
 
-// GetExchangeRate returns the exchange rate from fromCurrency to toCurrency
-func GetExchangeRate(fromCurrency, toCurrency string) float64 {
-	if fromCurrency == toCurrency {
-		return 1.0
-	}
-
-	// Default to USD if currency not found
-	fromRate, fromExists := exchangeRates[fromCurrency]
-	if !fromExists {
-		fromRate = 1.0
-	}
-
-	toRate, toExists := exchangeRates[toCurrency]
-	if !toExists {
-		toRate = 1.0
-	}
-
-	// Convert from source currency to USD, then from USD to target currency
-	// Example: EUR to JPY = (1/0.92) * 149.50 = USD/EUR * JPY/USD
-	return toRate / fromRate
-}
-
-// ConvertCurrency converts an amount from one currency to another using exchange rates
-func ConvertCurrency(amount float64, fromCurrency, toCurrency string) float64 {
-	if fromCurrency == toCurrency {
-		return amount
-	}
-
-	rate := GetExchangeRate(fromCurrency, toCurrency)
-	converted := amount * rate
-	return math.Round(converted*1e8) / 1e8
-}
-
 func AddPrices(price1 float64, price2 float64) float64 {
 	res := price1 + price2
 	return math.Round(res*1e8) / 1e8

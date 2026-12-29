@@ -39,6 +39,18 @@ func isPermissionExpired(permission *Permission, now time.Time) bool {
 	return now.After(expireTime)
 }
 
+// CheckExpireTime rejects an expiration time that isPermissionExpired and the key check cannot read.
+func CheckExpireTime(expireTime string) error {
+	if expireTime == "" {
+		return nil
+	}
+
+	if _, err := time.Parse(time.RFC3339, expireTime); err != nil {
+		return fmt.Errorf("invalid expire time: %q, it must be in RFC 3339 format, e.g. 2027-01-31T00:00:00Z", expireTime)
+	}
+	return nil
+}
+
 // ExpirePermissions revokes every enabled permission whose expiration time has
 // passed. Revocation removes the permission's Casbin policies (so it stops being
 // enforced) and disables the permission, implementing the automatic revocation of

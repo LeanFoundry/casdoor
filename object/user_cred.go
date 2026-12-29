@@ -15,44 +15,24 @@
 package object
 
 import (
+	"fmt"
+
 	"github.com/casdoor/casdoor/cred"
 	"github.com/casdoor/casdoor/util"
 )
 
-func calculateHash(user *User) (string, error) {
-	syncer, err := getDbSyncerForUser(user)
-	if err != nil {
-		return "", err
-	}
-
-	if syncer == nil {
-		return "", nil
-	}
-
-	return syncer.calculateHash(user), nil
-}
-
-func (user *User) UpdateUserHash() error {
-	hash, err := calculateHash(user)
-	if err != nil {
-		return err
-	}
-
-	user.Hash = hash
-	return nil
-}
-
-func (user *User) UpdateUserPassword(organization *Organization) {
+// UpdateUserPassword hashes the password of user, on an error the user is left unchanged
+func (user *User) UpdateUserPassword(organization *Organization) error {
 	// Don't hash empty passwords (e.g., for OAuth users)
 	if user.Password == "" {
-		return
+		return nil
 	}
 
 	// an organization without a password type stores the passwords as they are
 	if organization.PasswordType == "" {
 		user.PasswordType = "plain"
 		user.PasswordSalt = ""
-		return
+		return nil
 	}
 
 	credManager := cred.GetCredManager(organization.PasswordType)
@@ -63,8 +43,12 @@ func (user *User) UpdateUserPassword(organization *Organization) {
 			salt = util.GeneratePasswordSalt()
 		}
 		hashedPassword := credManager.GetHashedPassword(user.Password, salt)
+		if hashedPassword == "" {
+			return fmt.Errorf("the password can't be hashed with %s, it may be too long", organization.PasswordType)
+		}
 		user.Password = hashedPassword
 		user.PasswordType = organization.PasswordType
 		user.PasswordSalt = salt
 	}
+	return nil
 }

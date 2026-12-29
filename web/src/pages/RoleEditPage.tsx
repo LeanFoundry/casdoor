@@ -1,3 +1,4 @@
+import * as React from "react";
 import {useParams} from "react-router-dom";
 import {SimpleEditPage, type EditField} from "@/components/crud/SimpleEditPage";
 import {useAccount} from "@/hooks/use-account";
@@ -8,10 +9,12 @@ import * as Setting from "@/lib/setting";
 export default function RoleEditPage() {
   const {organizationName = "", roleName = ""} = useParams();
   const {account} = useAccount();
+  // the pickers offer the objects of the record's organization, not of the one in the URL
+  const [owner, setOwner] = React.useState(organizationName);
   const organizations = useOrganizationOptions();
-  const users = useUserOptions(organizationName);
-  const groups = useGroupOptions(organizationName);
-  const roles = useRoleOptions(organizationName, `${organizationName}/${roleName}`);
+  const users = useUserOptions(owner);
+  const groups = useGroupOptions(owner);
+  const roles = useRoleOptions(owner, `${owner}/${roleName}`);
 
   const fields: EditField[] = [
     {
@@ -20,6 +23,7 @@ export default function RoleEditPage() {
       labelKey: "general:Organization",
       options: () => organizations,
       disabled: () => !Setting.isAdminUser(account),
+      onChange: (value, _ctx, updateFields) => updateFields({owner: value, users: [], groups: [], roles: []}),
     },
     {type: "text", name: "name", labelKey: "general:Name", required: true},
     {type: "text", name: "displayName", labelKey: "general:Display name"},
@@ -33,6 +37,7 @@ export default function RoleEditPage() {
 
   return (
     <SimpleEditPage
+      onOwnerChange={setOwner}
       titleKey="role:Edit Role"
       backTo="/roles"
       deps={[organizationName, roleName]}

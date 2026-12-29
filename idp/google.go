@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/casdoor/casdoor/util"
-	"github.com/nyaruka/phonenumbers"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/idtoken"
 	"google.golang.org/api/option"
@@ -56,6 +55,7 @@ type GoogleIdToken struct {
 	GivenName     string `json:"given_name"`
 	FamilyName    string `json:"family_name"`
 	Locale        string `json:"locale"`
+	Hd            string `json:"hd"` // Workspace domain of the account, absent for consumer accounts
 }
 
 func NewGoogleIdProvider(clientId string, clientSecret string, redirectUrl string) *GoogleIdProvider {
@@ -163,6 +163,7 @@ func (idp *GoogleIdProvider) validateOneTapResponse(response string) (*GoogleIdT
 		GivenName:     getClaim("given_name"),
 		FamilyName:    getClaim("family_name"),
 		Locale:        getClaim("locale"),
+		Hd:            getClaim("hd"),
 	}, nil
 }
 
@@ -186,29 +187,12 @@ type GoogleUserInfo struct {
 	FamilyName    string `json:"family_name"`
 	Picture       string `json:"picture"`
 	Locale        string `json:"locale"`
-}
-
-type GooglePeopleApiPhoneNumberMetaData struct {
-	Primary  bool `json:"primary"`
-	Verified bool `json:"verified"`
-}
-
-type GooglePeopleApiPhoneNumber struct {
-	CanonicalForm string                             `json:"canonicalForm"`
-	MetaData      GooglePeopleApiPhoneNumberMetaData `json:"metadata"`
-	Value         string                             `json:"value"`
-	Type          string                             `json:"type"`
-}
-
-type GooglePeopleApiResult struct {
-	PhoneNumbers []GooglePeopleApiPhoneNumber `json:"phoneNumbers"`
-	Etag         string                       `json:"etag"`
-	ResourceName string                       `json:"resourceName"`
+	Hd            string `json:"hd"`
 }
 
 func (idp *GoogleIdProvider) GetUserInfo(token *oauth2.Token) (*UserInfo, error) {
 	if strings.HasPrefix(token.AccessToken, GoogleIdTokenKey) {
-		googleIdToken, ok := token.Extra(GoogleIdTokenKey).(GoogleIdToken)
+		googleIdToken, ok := token.Extra(GoogleIdTokenKey).(*GoogleIdToken)
 		if !ok {
 			return nil, errors.New("invalid googleIdToken")
 		}
@@ -219,6 +203,7 @@ func (idp *GoogleIdProvider) GetUserInfo(token *oauth2.Token) (*UserInfo, error)
 			Email:         googleIdToken.Email,
 			EmailVerified: googleIdToken.EmailVerified == "true",
 			AvatarUrl:     googleIdToken.Picture,
+			Extra:         googleHostedDomainExtra(googleIdToken.Hd),
 		}
 		return &userInfo, nil
 	}
@@ -244,43 +229,6 @@ func (idp *GoogleIdProvider) GetUserInfo(token *oauth2.Token) (*UserInfo, error)
 		return nil, errors.New("google email is empty")
 	}
 
-	url = fmt.Sprintf("https://people.googleapis.com/v1/people/me?personFields=phoneNumbers&access_token=%s", token.AccessToken)
-	resp, err = idp.Client.Get(url)
-	if err != nil {
-		return nil, err
-	}
-
-	defer resp.Body.Close()
-	body, err = io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var googlePeopleResult GooglePeopleApiResult
-	err = json.Unmarshal(body, &googlePeopleResult)
-	if err != nil {
-		return nil, err
-	}
-
-	var phoneNumber string
-	var phoneVerified bool
-	var countryCode string
-	if len(googlePeopleResult.PhoneNumbers) != 0 {
-		for _, phoneData := range googlePeopleResult.PhoneNumbers {
-			if phoneData.MetaData.Primary {
-				phoneNumber = phoneData.CanonicalForm
-				phoneVerified = phoneData.MetaData.Verified
-				break
-			}
-		}
-		phoneNumberParsed, err := phonenumbers.Parse(phoneNumber, "")
-		if err != nil {
-			return nil, err
-		}
-		countryCode = phonenumbers.GetRegionCodeForNumber(phoneNumberParsed)
-		phoneNumber = fmt.Sprintf("%d", phoneNumberParsed.GetNationalNumber())
-	}
-
 	userInfo := UserInfo{
 		Id:            googleUserInfo.Id,
 		Username:      googleUserInfo.Email,
@@ -288,9 +236,14 @@ func (idp *GoogleIdProvider) GetUserInfo(token *oauth2.Token) (*UserInfo, error)
 		Email:         googleUserInfo.Email,
 		EmailVerified: googleUserInfo.VerifiedEmail,
 		AvatarUrl:     googleUserInfo.Picture,
-		Phone:         phoneNumber,
-		PhoneVerified: phoneVerified,
-		CountryCode:   countryCode,
+		Extra:         googleHostedDomainExtra(googleUserInfo.Hd),
 	}
 	return &userInfo, nil
+}
+
+func googleHostedDomainExtra(hd string) map[string]string {
+	if hd == "" {
+		return nil
+	}
+	return map[string]string{"hd": hd}
 }

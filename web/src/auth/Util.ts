@@ -12,27 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Query-string helpers for the sign-in flows (OAuth / CAS / SAML), ported
+// Query-string helpers for the sign-in flows (OAuth / SAML), ported
 // verbatim from web/src/auth/Util.js minus its antd renderers.
 
-import * as AuthBackend from "@/backend/AuthBackend";
-import * as Provider from "@/auth/Provider";
 import * as Setting from "@/lib/setting";
 
 function getRefinedValue(value) {
   return value ?? "";
-}
-
-export function getCasParameters(params?: any) {
-  const queries = (params !== undefined) ? params : new URLSearchParams(window.location.search);
-  const service = getRefinedValue(queries.get("service"));
-  const renew = getRefinedValue(queries.get("renew"));
-  const gateway = getRefinedValue(queries.get("gateway"));
-  return {
-    service: service,
-    renew: renew,
-    gateway: gateway,
-  };
 }
 
 function getRawGetParameter(key) {
@@ -49,20 +35,6 @@ function getRawGetParameter(key) {
 
   res = decodeURIComponent(res);
   return res;
-}
-
-export function getCasLoginParameters(owner, name) {
-  const queries = new URLSearchParams(window.location.search);
-  // CAS service
-  let service = getRawGetParameter("service");
-  if (service === "") {
-    service = getRefinedValue(queries.get("service"));
-  }
-  return {
-    id: `${owner}/${encodeURIComponent(name)}`, // application ID,
-    service: service,
-    type: "cas",
-  };
 }
 
 // the SAML HTTP-Redirect and HTTP-POST bindings spell "SAMLRequest" differently
@@ -120,7 +92,6 @@ export function getOAuthGetParameters(params?: any): any {
   const resource = getRefinedValue(queries.get("resource"));
   const prompt = getRefinedValue(queries.get("prompt"));
   const maxAge = getRefinedValue(queries.get("max_age"));
-  const organization = getRefinedValue(queries.get("organization"));
 
   if (clientId === "" && samlRequest === "") {
     // login
@@ -143,7 +114,6 @@ export function getOAuthGetParameters(params?: any): any {
       resource: resource,
       prompt: prompt,
       maxAge: maxAge,
-      organization: organization,
       type: "code",
     };
   }
@@ -201,12 +171,24 @@ export function getPromptLink(applicationName: string, oAuthParams: any, code: s
   return `/prompt/${applicationName}?${query}`;
 }
 
+// only a path on this site, browsers drop tabs and newlines from URLs; AuthCallbackHandler.js has the same check
+export function isSafeReturnPath(path: string): boolean {
+  return /^\/(?![/\\])[^\t\r\n]*$/.test(path);
+}
+
 export function getStateFromQueryParams(applicationName, providerName, method, isShortState) {
   let query = window.location.search;
+  if (method === "link") {
+    // the callback returns to the first "from" of the state, which must be the one added below
+    const params = new URLSearchParams(query);
+    params.delete("from");
+    query = `?${params}`;
+  }
   query = `${query}&application=${encodeURIComponent(applicationName)}&provider=${encodeURIComponent(providerName)}&method=${method}`;
   if (method === "link") {
-    query = `${query}&from=${Setting.getRoutePath()}&linkNonce=${newLinkNonce()}`;
+    query = `${query}&from=${Setting.getRoutePath()}`;
   }
+  query = `${query}&authNonce=${newAuthNonce()}`;
 
   // Device authorization flow: the userCode lives in the path (/login/oauth/device/:userCode),
   // not in the query string, so carry it through the social login round-trip via the state.
@@ -224,26 +206,100 @@ export function getStateFromQueryParams(applicationName, providerName, method, i
   }
 }
 
-// Keep in sync with public/AuthCallbackHandler.js
-const LINK_NONCE_KEY = "casdoor_link_nonce";
+/** What a sign-in that comes back from an external provider asks /api/login for, from the request it started with. */
+export function getCallbackResponseType(innerParams: URLSearchParams): string {
+  const method = innerParams.get("method");
+  if (method === "signup" || method === "signin") {
+    if (innerParams.get("userCode")) {
+      return "device";
+    }
+    const realRedirectUri = innerParams.get("redirect_uri");
+    if (realRedirectUri === null) {
+      return getParameterIgnoreCase(innerParams, "SAMLRequest") ? "saml" : "login";
+    }
+    if (Setting.isSelfRedirectUri(realRedirectUri)) {
+      return "login";
+    }
+    return innerParams.get("response_type") ?? "code";
+  }
+  return method === "link" ? "link" : "unknown";
+}
 
-function newLinkNonce(): string {
+/**
+ * The page a sign-in through an external provider started on, rebuilt from the request its state
+ * carries: where a required MFA setup has to go back to.
+ */
+export function getSigninRequestUrl(innerParams: URLSearchParams): string {
+  const query = new URLSearchParams(innerParams);
+  const userCode = query.get("userCode");
+  const application = query.get("application") ?? "";
+  // provider_hint would send the now signed-in user to the provider again
+  ["application", "provider", "method", "authNonce", "userCode", "provider_hint"].forEach((key) => query.delete(key));
+
+  const responseType = getCallbackResponseType(innerParams);
+  let path = "";
+  if (responseType === "device") {
+    path = `/login/oauth/device/${encodeURIComponent(userCode ?? "")}`;
+  } else if (responseType === "saml") {
+    path = `/login/saml/authorize/admin/${encodeURIComponent(application)}`;
+  } else if (responseType !== "login" && query.get("client_id")) {
+    path = "/login/oauth/authorize";
+  }
+  const search = query.toString();
+  return `${Setting.getOriginUrl()}${path}${path && search ? `?${search}` : ""}`;
+}
+
+// where ProviderButtons keeps the request of a SAML sign-in, by its nonce
+export const SAML_QUERY_PREFIX = "casdoor_saml_query_";
+
+// Keep in sync with consumeAuthNonce() in public/AuthCallbackHandler.js. localStorage, not
+// sessionStorage, so that a sign-in opened in a popup or another tab still finds its nonce.
+const AUTH_NONCE_PREFIX = "casdoor_auth_nonce_";
+const AUTH_NONCE_TTL_MS = 30 * 60 * 1000;
+
+/** Remembers a one-time nonce for a sign-in or link this browser starts with an external provider. */
+export function newAuthNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  sessionStorage.setItem(LINK_NONCE_KEY, nonce);
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(AUTH_NONCE_PREFIX) && !(Date.now() - Number(localStorage.getItem(key)) < AUTH_NONCE_TTL_MS)) {
+        localStorage.removeItem(key);
+      }
+    }
+    // a kept SAML request lives as long as its nonce
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(SAML_QUERY_PREFIX) && localStorage.getItem(AUTH_NONCE_PREFIX + key.slice(SAML_QUERY_PREFIX.length)) === null) {
+        localStorage.removeItem(key);
+      }
+    }
+    localStorage.setItem(AUTH_NONCE_PREFIX + nonce, String(Date.now()));
+  } catch {
+    // without storage the callback refuses the sign-in, which is the safe outcome
+  }
   return nonce;
 }
 
 /**
- * Tells whether this tab started the account linking the callback comes back from. The
- * state is not bound to the session, so a callback URL crafted by someone else would
- * otherwise link their provider account to the signed-in user.
+ * Tells whether this browser started the external sign-in or link the callback comes back from,
+ * and spends the nonce. The provider's state is not bound to a session, so a callback URL made by
+ * someone else would otherwise sign the victim in as the sender, or link the sender's provider
+ * account to the victim (login CSRF).
  */
-export function consumeLinkNonce(nonce: string | null): boolean {
-  const expected = sessionStorage.getItem(LINK_NONCE_KEY);
-  sessionStorage.removeItem(LINK_NONCE_KEY);
-  return !!nonce && nonce === expected;
+export function consumeAuthNonce(nonce: string | null): boolean {
+  if (!nonce || !/^[0-9a-f]{32}$/.test(nonce)) {
+    return false;
+  }
+  try {
+    const issued = localStorage.getItem(AUTH_NONCE_PREFIX + nonce);
+    localStorage.removeItem(AUTH_NONCE_PREFIX + nonce);
+    return issued !== null && Date.now() - Number(issued) < AUTH_NONCE_TTL_MS;
+  } catch {
+    return false;
+  }
 }
 
 export function getQueryParamsFromState(state) {
@@ -253,17 +309,4 @@ export function getQueryParamsFromState(state) {
   } else {
     return query;
   }
-}
-
-/**
- * Polls the WeChat official account for the scan event and, once the user has
- * scanned (or subscribed), continues into the normal OAuth redirect with the
- * code the backend handed back. Ported from web/src/auth/Util.js.
- */
-export function getEvent(application, provider, ticket, method) {
-  return AuthBackend.getWechatMessageEvent(ticket).then((res: any) => {
-    if (res.data === "SCAN" || res.data === "subscribe") {
-      Setting.goToLink(Provider.getAuthUrl(application, provider, method ?? "signup", res.data2));
-    }
-  });
 }

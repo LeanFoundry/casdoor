@@ -71,7 +71,22 @@ export default function ConsentPage() {
     const granted: string[] = record?.grantedScopes ?? [];
     const denied: string[] = record?.deniedScopes ?? [];
 
-    return Array.from(new Set<string>((oAuthParams?.scope ?? "").split(" ").map((s: string) => s.trim()).filter(Boolean)))
+    // a pattern like files:r.* is asked scope by scope, expanded like IsScopeValidAndExpand on the server
+    const names: string[] = (application.scopes ?? []).map((item: any) => item.name);
+    const expand = (scope: string): string[] => {
+      if (names.includes(scope) || !/[.*+?^${}()|[\]\\]/.test(scope)) {
+        return [scope];
+      }
+      try {
+        const pattern = new RegExp(`^${scope}$`);
+        const matched = names.filter((name) => pattern.test(name));
+        return matched.length > 0 ? matched : [scope];
+      } catch {
+        return [scope];
+      }
+    };
+
+    return Array.from(new Set<string>((oAuthParams?.scope ?? "").split(" ").map((s: string) => s.trim()).filter(Boolean).flatMap(expand)))
       .map((scope: string) => {
         const item = customScopesMap[scope];
         const required = scope === "openid" || !item;

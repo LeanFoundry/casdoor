@@ -28,8 +28,7 @@ import (
 )
 
 const (
-	providerHintRedirectScriptName = "ProviderHintRedirect.js"
-	authCallbackHandlerScriptName  = "AuthCallbackHandler.js"
+	authCallbackHandlerScriptName = "AuthCallbackHandler.js"
 )
 
 func getLightweightAuthScriptPath(scriptName string) string {
@@ -88,84 +87,8 @@ func serveLightweightAuthScript(ctx *context.Context, requestPath string, script
 	return true
 }
 
-func serveProviderHintRedirectScript(ctx *context.Context) bool {
-	return serveLightweightAuthScript(ctx, "/"+providerHintRedirectScriptName, providerHintRedirectScriptName)
-}
-
 func serveAuthCallbackHandlerScript(ctx *context.Context) bool {
 	return serveLightweightAuthScript(ctx, "/"+authCallbackHandlerScriptName, authCallbackHandlerScriptName)
-}
-
-func serveProviderHintRedirectPage(ctx *context.Context) bool {
-	if ctx.Request.URL.Path != "/login/oauth/authorize" {
-		return false
-	}
-
-	providerHint := ctx.Input.Query("provider_hint")
-	if providerHint == "" {
-		return false
-	}
-
-	const providerHintRedirectHtml = `<!DOCTYPE html>
-<html lang="en">
-<head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>Redirecting...</title>
-	<style>
-		html, body {
-			width: 100%;
-			height: 100%;
-			margin: 0;
-			background: #ffffff;
-			color: #1f2937;
-			font-family: sans-serif;
-		}
-
-		body {
-			display: flex;
-			align-items: center;
-			justify-content: center;
-		}
-
-		.redirecting {
-			font-size: 14px;
-			opacity: 0.72;
-		}
-	</style>
-</head>
-<body>
-	<div class="redirecting">Redirecting...</div>
-	<script src="/ProviderHintRedirect.js"></script>
-	<script>
-		(function() {
-			function redirectToFallback() {
-				var url = new URL(window.location.href);
-				url.searchParams.delete("provider_hint");
-				window.location.replace(url.pathname + url.search + url.hash);
-			}
-
-			if (!window.CasdoorProviderHintRedirect || typeof window.CasdoorProviderHintRedirect.run !== "function") {
-				redirectToFallback();
-				return;
-			}
-
-			window.CasdoorProviderHintRedirect.run();
-		})();
-	</script>
-</body>
-</html>
-`
-
-	err := util.AppendWebConfigCookie(ctx)
-	if err != nil {
-		logs.Error("AppendWebConfigCookie failed in serveProviderHintRedirectPage, error: %s", err)
-	}
-
-	ctx.Output.Header("Content-Type", "text/html; charset=utf-8")
-	ctx.Output.Header("Cache-Control", "no-store")
-	http.ServeContent(ctx.ResponseWriter, ctx.Request, "provider-hint-redirect.html", time.Now(), strings.NewReader(addBasePathToHtml(providerHintRedirectHtml)))
-	return true
 }
 
 func serveAuthCallbackPage(ctx *context.Context) bool {

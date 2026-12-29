@@ -15,7 +15,9 @@
 package object
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/casdoor/casdoor/i18n"
@@ -38,7 +40,6 @@ type Invitation struct {
 	Application string `xorm:"varchar(100)" json:"application"`
 	Username    string `xorm:"varchar(100)" json:"username"`
 	Email       string `xorm:"varchar(100)" json:"email"`
-	Phone       string `xorm:"varchar(100)" json:"phone"`
 
 	SignupGroup string `xorm:"varchar(100)" json:"signupGroup"`
 	DefaultCode string `xorm:"varchar(100)" json:"defaultCode"`
@@ -164,7 +165,8 @@ func UpdateInvitation(id string, invitation *Invitation, lang string) (bool, err
 		return false, err
 	}
 
-	affected, err := ormer.Engine.ID(core.PK{owner, name}).AllCols().Update(invitation)
+	// used_count is only counted up by sign-ups, the edit page holds the number it loaded
+	affected, err := ormer.Engine.ID(core.PK{owner, name}).AllCols().Omit("used_count").Update(invitation)
 	if err != nil {
 		return false, err
 	}
@@ -195,6 +197,31 @@ func AddInvitation(invitation *Invitation, lang string) (bool, error) {
 	}
 
 	return affected != 0, nil
+}
+
+// AddUserWithInvitation adds a signed-up user and counts the use of the invitation, if there is one
+func AddUserWithInvitation(user *User, invitation *Invitation, lang string) (bool, error) {
+	if invitation == nil {
+		return AddUser(user, lang)
+	}
+
+	// the use is taken first and in one statement, so that parallel sign-ups can't exceed the quota
+	pk := core.PK{invitation.Owner, invitation.Name}
+	taken, err := ormer.Engine.ID(pk).Where("used_count < quota").Incr("used_count").Update(&Invitation{})
+	if err != nil {
+		return false, err
+	}
+	if taken == 0 {
+		return false, errors.New(i18n.Translate(lang, "check:Invitation code exhausted"))
+	}
+
+	affected, err := AddUser(user, lang)
+	if err != nil || !affected {
+		if _, releaseErr := ormer.Engine.ID(pk).Decr("used_count").Update(&Invitation{}); releaseErr != nil && err == nil {
+			err = releaseErr
+		}
+	}
+	return affected, err
 }
 
 func DeleteInvitation(invitation *Invitation) (bool, error) {
@@ -234,10 +261,6 @@ func (invitation *Invitation) isExpired() bool {
 	return time.Now().After(expireTime)
 }
 
-func VerifyInvitation(id string) (payment *Payment, attachInfo map[string]interface{}, err error) {
-	return nil, nil, fmt.Errorf("the invitation: %s does not exist", id)
-}
-
 func (invitation *Invitation) SimpleCheckInvitationCode(invitationCode string, lang string) (bool, string) {
 	if matched, err := util.IsInvitationCodeMatch(invitation.Code, invitationCode); err != nil {
 		return false, err.Error()
@@ -265,18 +288,15 @@ func (invitation *Invitation) SimpleCheckInvitationCode(invitationCode string, l
 	return true, ""
 }
 
-func (invitation *Invitation) IsInvitationCodeValid(application *Application, invitationCode string, username string, email string, phone string, lang string) (bool, string) {
+func (invitation *Invitation) IsInvitationCodeValid(application *Application, invitationCode string, username string, email string, lang string) (bool, string) {
 	if isValid, msg := invitation.SimpleCheckInvitationCode(invitationCode, lang); !isValid {
 		return false, msg
 	}
-	if application.IsSignupItemRequired("Username") && invitation.Username != "" && invitation.Username != username {
+	if application.IsSignupItemVisible("Username") && invitation.Username != "" && invitation.Username != username {
 		return false, i18n.Translate(lang, "check:Please register using the username corresponding to the invitation code")
 	}
-	if application.IsSignupItemRequired("Email") && invitation.Email != "" && invitation.Email != email {
+	if invitation.Email != "" && !strings.EqualFold(invitation.Email, email) {
 		return false, i18n.Translate(lang, "check:Please register using the email corresponding to the invitation code")
-	}
-	if application.IsSignupItemRequired("Phone") && invitation.Phone != "" && invitation.Phone != phone {
-		return false, i18n.Translate(lang, "check:Please register using the phone  corresponding to the invitation code")
 	}
 	return true, ""
 }

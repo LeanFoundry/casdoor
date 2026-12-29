@@ -15,6 +15,7 @@
 package storage
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -82,7 +83,12 @@ func (sp LocalFileSystemProvider) Put(path string, reader io.Reader) (*oss.Objec
 
 // Delete delete file
 func (sp LocalFileSystemProvider) Delete(path string) error {
-	return os.Remove(sp.GetFullPath(path))
+	err := os.Remove(sp.GetFullPath(path))
+	// a lost file must not keep its resource from being deleted
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // List list all objects under current path

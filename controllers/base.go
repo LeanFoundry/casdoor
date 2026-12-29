@@ -18,17 +18,14 @@ import (
 	"context"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/beego/beego/v2/core/logs"
 	"github.com/beego/beego/v2/server/web"
-	"github.com/casdoor/casdoor/mcpself"
 	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/tracing"
 	"github.com/casdoor/casdoor/util"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 )
 
 // ApiController
@@ -41,6 +38,20 @@ type ApiController struct {
 // controller for handlers directly under / (root)
 type RootController struct {
 	ApiController
+}
+
+const (
+	defaultPageSize = 100
+	maxPageSize     = 1000
+)
+
+// getPageSize keeps a list request without a usable page size from loading the whole table
+func getPageSize(limit string, defaultSize int) int {
+	size, err := strconv.Atoi(limit)
+	if err != nil || size <= 0 {
+		return defaultSize
+	}
+	return min(size, maxPageSize)
 }
 
 type SessionData struct {
@@ -252,26 +263,6 @@ func (c *ApiController) GetSessionUsername() string {
 	return user.(string)
 }
 
-// GetPaidUsername ...
-func (c *ApiController) GetPaidUsername() string {
-	// check if user session expired
-	sessionData := c.GetSessionData()
-
-	if sessionData != nil &&
-		sessionData.ExpireTime != 0 &&
-		sessionData.ExpireTime < time.Now().Unix() {
-		c.ClearUserSession()
-		return ""
-	}
-
-	user := c.GetSession("paidUsername")
-	if user == nil {
-		return ""
-	}
-
-	return user.(string)
-}
-
 func (c *ApiController) GetSessionToken() string {
 	accessToken := c.GetSession("accessToken")
 	if accessToken == nil {
@@ -298,6 +289,7 @@ func (c *ApiController) GetSessionApplication() *object.Application {
 func (c *ApiController) ClearUserSession() {
 	c.SetSessionUsername("")
 	c.SetSessionData(nil)
+	_ = c.DelSession("authTime")
 	_ = c.SessionRegenerateID()
 }
 
@@ -397,13 +389,23 @@ func (c *ApiController) SetSessionData(s *SessionData) {
 	c.SetSession("SessionData", util.StructToJson(s))
 }
 
+// mfaSessionTimeout is how long a correct password waits for the second factor
+const mfaSessionTimeout = 15 * time.Minute
+
 func (c *ApiController) setMfaUserSession(userId string) {
 	c.SetSession(object.MfaSessionUserId, userId)
+	c.SetSession(object.MfaSessionTime, util.GetCurrentUnixTime())
 }
 
 func (c *ApiController) getMfaUserSession() string {
 	userId := c.Ctx.Input.CruSession.Get(context.Background(), object.MfaSessionUserId)
 	if userId == nil {
+		return ""
+	}
+
+	startedAt, _ := c.Ctx.Input.CruSession.Get(context.Background(), object.MfaSessionTime).(string)
+	nanoseconds, err := strconv.ParseInt(startedAt, 10, 64)
+	if err != nil || time.Since(time.Unix(0, nanoseconds)) > mfaSessionTimeout {
 		return ""
 	}
 	return userId.(string)
@@ -443,25 +445,10 @@ func (c *ApiController) Finish() {
 		startTime := c.Ctx.Input.GetData("startTime")
 		if startTime != nil {
 			latency := time.Since(startTime.(time.Time)).Milliseconds()
-			object.ApiLatency.WithLabelValues(c.Ctx.Input.URL(), c.Ctx.Input.Method()).Observe(float64(latency))
+			// the route, not the path: every new label value stays in memory until the restart
+			route, _ := c.Ctx.Input.GetData("RouterPattern").(string)
+			object.ApiLatency.WithLabelValues(route, c.Ctx.Input.Method()).Observe(float64(latency))
 		}
 	}
 	c.Controller.Finish()
-}
-
-func (c *ApiController) McpResponseError(id interface{}, code int, message string, data interface{}) {
-	resp := mcpself.BuildMcpResponse(id, nil, &mcpself.McpError{
-		Code:    code,
-		Message: message,
-		Data:    data,
-	})
-	c.Ctx.Output.Header("Content-Type", "application/json")
-	c.Data["json"] = resp
-	c.ServeJSON()
-}
-
-// traceStep starts a child span of the request's trace, for the steps of the sign-in
-func (c *ApiController) traceStep(name string, attributes ...attribute.KeyValue) (context.Context, trace.Span) {
-	parent, _ := c.Ctx.Input.GetData("otelContext").(context.Context)
-	return tracing.Start(parent, name, attributes...)
 }

@@ -19,7 +19,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/util"
 	"github.com/xorm-io/core"
 )
@@ -44,14 +43,8 @@ type Setting struct {
 	// applies to the organizations that do not set their own record retention days, 0 keeps the records forever
 	RecordRetentionDays int `json:"recordRetentionDays"`
 
-	// hides the links to Casdoor Cloud that the console shows its admins
-	HideCloudPromotion bool `json:"hideCloudPromotion"`
-
 	// trusted HTML (scripts, styles, meta tags) put into the <head> of every page of every organization
 	HeadHtml string `xorm:"mediumtext" json:"headHtml"`
-
-	// identifies this Casdoor (its database) to the license server, generated once and never edited
-	InstanceId string `xorm:"varchar(100)" json:"instanceId"`
 }
 
 type headHtmlState struct {
@@ -100,7 +93,6 @@ func UpdateSetting(setting *Setting) (bool, error) {
 	setting.Name = settingName
 	setting.CreatedTime = oldSetting.CreatedTime
 	setting.UpdatedTime = util.GetCurrentTime()
-	setting.InstanceId = oldSetting.InstanceId
 
 	affected, err := ormer.Engine.ID(core.PK{settingOwner, settingName}).AllCols().Update(setting)
 	if err != nil {
@@ -137,8 +129,6 @@ func (setting *Setting) apply() {
 
 	ormer.Engine.SetConnMaxLifetime(time.Duration(setting.DbConnMaxLifetime) * time.Second)
 
-	conf.SetHideCloudPromotion(setting.HideCloudPromotion)
-
 	updatedTime, _ := time.Parse(time.RFC3339, setting.UpdatedTime)
 	currentHeadHtml.Store(&headHtmlState{html: setting.HeadHtml, updatedTime: updatedTime})
 }
@@ -170,7 +160,6 @@ func initBuiltInSetting() *Setting {
 // another Casdoor instance sharing the same database also takes effect here
 func InitSetting() {
 	initBuiltInSetting().apply()
-	initLicenseReporter()
 
 	util.SafeGoroutine(func() {
 		ticker := time.NewTicker(time.Minute)

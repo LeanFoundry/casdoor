@@ -5,19 +5,17 @@ import {MapTable} from "@/components/crud/MapTable";
 import {Badge} from "@/components/ui/badge";
 import {SimpleEditPage, type EditField} from "@/components/crud/SimpleEditPage";
 import {useAccount} from "@/hooks/use-account";
-import {useGroupOptions, useOrganizationOptions, useUserNameOptions} from "@/hooks/use-options";
+import {useGroupOptions, useOrganizationOptions} from "@/hooks/use-options";
 import * as GroupBackend from "@/backend/GroupBackend";
 import * as Setting from "@/lib/setting";
-import {isDelegatedAdmin, isDelegatedRootGroup} from "@/lib/delegated-admin";
 
 export default function GroupEditPage() {
   const {organizationName = "", groupName = ""} = useParams();
   const {account} = useAccount();
+  // the pickers offer the objects of the record's organization, not of the one in the URL
+  const [owner, setOwner] = React.useState(organizationName);
   const organizations = useOrganizationOptions();
-  const groups = useGroupOptions(organizationName);
-  const users = useUserNameOptions(organizationName);
-  // a delegated admin keeps their own top groups where they are and puts the others under the groups they administer
-  const delegated = isDelegatedAdmin(account);
+  const groups = useGroupOptions(owner);
   const location = useLocation();
   // the group tree hands over where to return to; kept in a ref because "Save"
   // re-navigates to the saved name and drops the router state
@@ -30,8 +28,9 @@ export default function GroupEditPage() {
       labelKey: "general:Organization",
       options: () => organizations,
       disabled: () => !Setting.isAdminUser(account),
+      onChange: (value, _ctx, updateFields) => updateFields({owner: value, parentId: value, isTopGroup: true}),
     },
-    {type: "text", name: "name", labelKey: "general:Name", required: true, disabled: (ctx) => delegated && ctx.mode !== "add"},
+    {type: "text", name: "name", labelKey: "general:Name", required: true},
     {type: "text", name: "displayName", labelKey: "general:Display name"},
     {
       type: "select",
@@ -46,22 +45,12 @@ export default function GroupEditPage() {
       type: "select",
       name: "parentId",
       labelKey: "group:Parent group",
-      disabled: (ctx) => delegated && isDelegatedRootGroup(account, ctx.record.name),
-      options: (ctx) => {
-        const parents = groups
+      options: (ctx) => [
+        {value: ctx.record.owner, label: ctx.record.owner},
+        ...groups
           .filter((option) => option.value !== `${ctx.record.owner}/${ctx.record.name}`)
-          .map((option) => ({...option, value: option.value.split("/")[1]}));
-        if (!delegated) {
-          return [{value: ctx.record.owner, label: ctx.record.owner}, ...parents];
-        }
-        return isDelegatedRootGroup(account, ctx.record.name) ? [{value: ctx.record.parentId, label: ctx.record.parentId}] : parents;
-      },
-    },
-    {
-      type: "select",
-      name: "manager",
-      labelKey: "group:Manager",
-      options: () => [{value: "", label: "-"}, ...users],
+          .map((option) => ({...option, value: option.value.split("/")[1]})),
+      ],
     },
     {
       // read-only: membership is edited from the user page, as in the antd frontend
@@ -106,6 +95,7 @@ export default function GroupEditPage() {
 
   return (
     <SimpleEditPage
+      onOwnerChange={setOwner}
       titleKey="group:Edit Group"
       backTo={backTo.current}
       deps={[organizationName, groupName]}

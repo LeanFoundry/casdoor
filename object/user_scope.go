@@ -63,11 +63,6 @@ func getCustomScopeSet(application *Application) map[string]bool {
 	return res
 }
 
-// GetConsentRecordOfUser is the user's consent to the application, nil when there is none
-func GetConsentRecordOfUser(userObj *User, application *Application) *ConsentRecord {
-	return getConsentRecord(userObj, application)
-}
-
 func getConsentRecord(userObj *User, application *Application) *ConsentRecord {
 	appId := application.GetId()
 	for i := range userObj.ApplicationScopes {
@@ -84,6 +79,9 @@ func CheckConsentRequired(userObj *User, application *Application, scopeStr stri
 	if len(application.CustomScopes) == 0 {
 		return false, nil
 	}
+
+	// a pattern like files:r.* stands for the scopes it matches
+	scopeStr = expandScopePatterns(scopeStr, application)
 
 	// Once policy: consent is asked again only for requested custom scopes the user has neither granted nor denied
 	customScopeSet := getCustomScopeSet(application)
@@ -194,6 +192,14 @@ func UpdateConsentRecord(userObj *User, application *Application, scopeStr strin
 	record.DeniedScopes = newDenied
 }
 
+// expandScopePatterns keeps an invalid scope as it is, the flows refuse it later
+func expandScopePatterns(scopeStr string, application *Application) string {
+	if expanded, ok := IsScopeValidAndExpand(scopeStr, application); ok {
+		return expanded
+	}
+	return scopeStr
+}
+
 // GetConsentedScope removes the custom scopes the user has denied from the requested scope
 func GetConsentedScope(userObj *User, application *Application, scopeStr string) string {
 	record := getConsentRecord(userObj, application)
@@ -209,7 +215,7 @@ func GetConsentedScope(userObj *User, application *Application, scopeStr string)
 		}
 	}
 
-	scopes := parseScopes(scopeStr)
+	scopes := parseScopes(expandScopePatterns(scopeStr, application))
 	res := []string{}
 	for _, scope := range scopes {
 		if !deniedSet[scope] {

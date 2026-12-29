@@ -38,11 +38,10 @@ func GetDashboard(owner string) (*map[string][]int64, error) {
 
 	dashboard := make(map[string][]int64)
 	dashboardMap := sync.Map{}
-	tableNames := []string{"organization", "user", "provider", "application", "token", "subscription", "role", "group", "resource", "cert", "permission", "transaction", "model", "adapter", "enforcer"}
+	tableNames := []string{"organization", "user", "provider", "application", "token", "role", "group", "resource", "cert", "permission", "model", "adapter", "enforcer"}
 
 	time30day := time.Now().AddDate(0, 0, -30)
 	var wg sync.WaitGroup
-	var err error
 	tableNamePrefix := conf.GetConfigString("tableNamePrefix")
 	wg.Add(len(tableNames))
 	ch := make(chan error, len(tableNames))
@@ -63,10 +62,19 @@ func GetDashboard(owner string) (*map[string][]int64, error) {
 			dbQueryAfter := ormer.Engine.Cols("created_time")
 
 			if owner != "" {
-				dbQueryAfter = dbQueryAfter.And("owner = ?", owner)
-				dbQueryBefore = dbQueryBefore.And("owner = ?", owner)
+				// these tables are owned by "admin", their organization is in another column
+				ownerColumn := "owner"
+				switch tableName {
+				case "application", "token":
+					ownerColumn = "organization"
+				case "organization":
+					ownerColumn = "name"
+				}
+				dbQueryAfter = dbQueryAfter.And(ownerColumn+" = ?", owner)
+				dbQueryBefore = dbQueryBefore.And(ownerColumn+" = ?", owner)
 			}
 
+			var err error
 			if countResult, err = dbQueryBefore.And("created_time < ?", time30day).Table(tableFullName).Count(); err != nil {
 				ch <- err
 				return
@@ -86,7 +94,7 @@ func GetDashboard(owner string) (*map[string][]int64, error) {
 	wg.Wait()
 	close(ch)
 
-	for err = range ch {
+	for err := range ch {
 		if err != nil {
 			return nil, err
 		}

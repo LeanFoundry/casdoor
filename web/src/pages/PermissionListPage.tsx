@@ -1,7 +1,6 @@
 import i18next from "i18next";
 import {Link} from "react-router-dom";
 import {CrudListPage} from "@/components/crud/CrudListPage";
-import {XlsxImport} from "@/components/crud/XlsxImport";
 import {boolColumn, dateColumn, linkColumn, organizationColumn, refsColumn, tagsColumn, textColumn, valueFilters} from "@/components/crud/columns";
 import type {ColumnDef} from "@/components/crud/types";
 import {enumColumn, PERMISSION_EFFECTS, PERMISSION_STATES} from "@/lib/enum-labels";
@@ -28,9 +27,9 @@ export default function PermissionListPage() {
       title: i18next.t("general:Model"),
       width: 140,
       sortable: true,
-      render: (value, record) =>
+      render: (value) =>
         value ? (
-          <Link to={`/models/${record.owner}/${value}`} className="underline-offset-4 hover:underline">
+          <Link to={`/models/${value}`} className="underline-offset-4 hover:underline">
             {value}
           </Link>
         ) : null,
@@ -60,15 +59,6 @@ export default function PermissionListPage() {
     <CrudListPage
       title={i18next.t("general:Permissions")}
       columns={columns}
-      toolbar={({refresh}) => (
-        <XlsxImport
-          columns={Setting.getPermissionColumns()}
-          templateName="import-permission.xlsx"
-          uploadApi="upload-permissions"
-          successMessage="Permissions uploaded successfully, refreshing the page"
-          onUploaded={refresh}
-        />
-      )}
       deps={[organizationName, isAdmin]}
       fetch={(q) =>
         (isAdmin ? PermissionBackend.getPermissions : PermissionBackend.getPermissionsBySubmitter)(

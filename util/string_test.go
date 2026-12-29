@@ -54,43 +54,6 @@ func TestParseInt(t *testing.T) {
 	}
 }
 
-func TestParseBool(t *testing.T) {
-	scenarios := []struct {
-		description string
-		input       string
-		expected    interface{}
-	}{
-		{"Should be return false", "0", false},
-		{"Should be return true", "5", true},
-		{"Should be return true", "10", true},
-		{"Should be return true", "-1", true},
-		{"Should be return false", "", false},
-	}
-	for _, scenery := range scenarios {
-		t.Run(scenery.description, func(t *testing.T) {
-			actual := ParseBool(scenery.input)
-			assert.Equal(t, scenery.expected, actual, "The returned value not is expected")
-		})
-	}
-}
-
-func TestBoolToString(t *testing.T) {
-	scenarios := []struct {
-		description string
-		input       bool
-		expected    interface{}
-	}{
-		{"Should be return 1", true, "1"},
-		{"Should be return 0", false, "0"},
-	}
-	for _, scenery := range scenarios {
-		t.Run(scenery.description, func(t *testing.T) {
-			actual := BoolToString(scenery.input)
-			assert.Equal(t, scenery.expected, actual, "The returned value not is expected")
-		})
-	}
-}
-
 func TestCamelToSnakeCase(t *testing.T) {
 	scenarios := []struct {
 		description string
@@ -147,24 +110,6 @@ func TestGetId(t *testing.T) {
 	for _, scenery := range scenarios {
 		t.Run(scenery.description, func(t *testing.T) {
 			actual := GetId(scenery.input[0], scenery.input[1])
-			assert.Equal(t, scenery.expected, actual, "This not is a valid MD5")
-		})
-	}
-}
-
-func TestGetMd5Hash(t *testing.T) {
-	scenarios := []struct {
-		description string
-		input       string
-		expected    interface{}
-	}{
-		{"Scenery one", "casdoor", "0b874f488b4705693a60256b8f3a32da"},
-		{"Scenery two", "casbin", "59c5a967f086f65366a80dbdd1205a6c"},
-		{"Scenery three", "lorem ipsum", "80a751fde577028640c419000e33eba6"},
-	}
-	for _, scenery := range scenarios {
-		t.Run(scenery.description, func(t *testing.T) {
-			actual := GetMd5Hash(scenery.input)
 			assert.Equal(t, scenery.expected, actual, "This not is a valid MD5")
 		})
 	}

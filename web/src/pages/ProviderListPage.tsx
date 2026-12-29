@@ -10,11 +10,10 @@ import {newProvider} from "@/pages/defaults";
 
 /** the provider categories the antd list offers as filters, in its order */
 const PROVIDER_CATEGORIES = [
-  "Audit", "Captcha", "Email", "Face ID", "ID Verification", "Log", "MFA", "Notification",
-  "OAuth", "Payment", "SAML", "Scan", "SMS", "Storage",
+  "Audit", "Captcha", "Email", "OAuth", "SAML", "Storage",
 ];
 
-export default function ProviderListPage({formItems}: {formItems?: any[]} = {}) {
+export default function ProviderListPage() {
   const {account} = useAccount();
   const organizationName = useRequestOrganization();
   const isGlobal = account ? Setting.isDefaultOrganizationSelected(account) : false;
@@ -34,7 +33,7 @@ export default function ProviderListPage({formItems}: {formItems?: any[]} = {}) 
       filters: PROVIDER_CATEGORIES.map((category) => ({
         value: category,
         label: category,
-        children: Setting.getProviderTypeOptions(category).map((option: any) => ({value: option.name, label: option.id})),
+        children: Setting.getProviderTypeOptions(category).map((option: any) => ({value: option.id, label: option.name})),
       })),
       render: (_value, record) => (
         <span className="flex items-center gap-2">
@@ -66,8 +65,6 @@ export default function ProviderListPage({formItems}: {formItems?: any[]} = {}) 
     <CrudListPage
       title={i18next.t("application:Providers")}
       columns={columns}
-      formType="providers"
-      formItems={formItems}
       deps={[organizationName, isGlobal]}
       fetch={(q) =>
         isGlobal

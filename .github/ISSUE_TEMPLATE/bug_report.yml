@@ -1,5 +1,5 @@
 name: Bug report
-description: Report something in Casdoor that does not work as expected
+description: Report something in this fork of Casdoor that does not work as expected
 labels: ["bug"]
 body:
   - type: markdown
@@ -7,12 +7,12 @@ body:
       value: |
         **Please write in English**, so that every maintainer and user can follow the issue.
 
-        Do not report security vulnerabilities here, see the [security policy](https://github.com/casdoor/casdoor/security/policy) instead. For usage questions, read the [documentation](https://casdoor.ai/docs) or ask on [Discord](https://discord.gg/5rPsrAzK7S).
+        Do not report security vulnerabilities here, see the [security policy](https://github.com/LeanFoundry/casdoor/security/policy) instead. For usage questions, read the [manual](https://leanfoundry.github.io/casdoor/manual.html).
   - type: input
     id: version
     attributes:
-      label: Casdoor version
-      description: The release (e.g. `v4.22.0`) or commit you run, shown on the System Info page (`/sysinfo`) of the admin console
+      label: Version
+      description: The release (e.g. `1.0.0`) or commit you run, shown on the System Info page (`/sysinfo`) of the admin console
     validations:
       required: true
   - type: dropdown
@@ -23,7 +23,6 @@ body:
         - Docker
         - Binary or built from source
         - Helm / Kubernetes
-        - Casdoor Cloud
         - Other
     validations:
       required: true
@@ -32,13 +31,8 @@ body:
     attributes:
       label: Database
       options:
-        - MySQL
         - PostgreSQL
         - SQLite
-        - SQL Server
-        - CockroachDB
-        - Other
-        - Not applicable (Casdoor Cloud)
     validations:
       required: true
   - type: textarea
@@ -52,7 +46,7 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Starting from a fresh Casdoor or [the demo site](https://door.casdoor.com) if possible, include the relevant organization, application or provider settings
+      description: Starting from a fresh installation if possible, include the relevant organization, application or provider settings
       placeholder: |
         1. Go to ...
         2. Click ...

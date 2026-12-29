@@ -27,7 +27,6 @@ import (
 	"github.com/beego/beego/v2/core/logs"
 	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/controllers"
-	"github.com/casdoor/casdoor/mcpself"
 	"github.com/casdoor/casdoor/object"
 
 	"github.com/beego/beego/v2/server/web/context"
@@ -37,8 +36,6 @@ import (
 
 var orgOwnerObject = []string{
 	"-organization",
-	"-syncer",
-	"-webhook",
 	"-application",
 	"-token",
 }
@@ -49,14 +46,8 @@ var orgOwnerObject = []string{
 var organizationParamObject = []string{
 	"/api/get-applications",
 	"/api/get-organization-applications",
-	"/api/get-syncers",
-	"/api/get-syncer",
-	"/api/run-syncer",
 	"/api/get-tokens",
 	"/api/get-token",
-	"/api/get-webhooks",
-	"/api/get-webhook",
-	"/api/get-webhook-events",
 }
 
 var ownerParamObject = []string{
@@ -97,6 +88,19 @@ func getSessionObject(ctx *context.Context, withName bool) (string, string, erro
 		name = ""
 	}
 	return owner, name, nil
+}
+
+func getCallerObject(ctx *context.Context) (string, string, error) {
+	userId, _ := ctx.Input.GetData("currentUserId").(string)
+	if userId == "" {
+		return "", "", nil
+	}
+
+	user, err := object.GetUserOrAppUser(userId)
+	if err != nil || user == nil {
+		return "", "", err
+	}
+	return user.Owner, "", nil
 }
 
 func getSessionPkIdObject(ctx *context.Context) (string, string, error) {
@@ -221,10 +225,6 @@ func getObject(ctx *context.Context) (string, string, error) {
 	method := ctx.Request.Method
 	path := getRequestPath(ctx)
 
-	if strings.HasPrefix(path, "/api/server/") {
-		return ctx.Input.Param(":owner"), ctx.Input.Param(":name"), nil
-	}
-
 	if withName, ok := sessionObject[path]; ok {
 		return getSessionObject(ctx, withName)
 	}
@@ -262,7 +262,7 @@ func getObject(ctx *context.Context) (string, string, error) {
 			organization = ctx.Input.Query("organization")
 		}
 
-		if !(strings.HasPrefix(path, "/api/get-") && strings.HasSuffix(path, "s")) || path == "/api/get-ldap-users" {
+		if !(strings.HasPrefix(path, "/api/get-") && strings.HasSuffix(path, "s")) {
 			// query == "?id=built-in/admin"
 			id := ctx.Input.Query("id")
 			if id != "" {
@@ -300,6 +300,11 @@ func getObject(ctx *context.Context) (string, string, error) {
 			if id != "" {
 				return util.GetOwnerAndNameFromIdWithError(id)
 			}
+		}
+
+		// a resource name doesn't name an organization, the controller limits it to the caller's own
+		if path == "/api/enforce" && ctx.Input.Query("resourceId") != "" {
+			return getCallerObject(ctx)
 		}
 
 		if path == "/api/enforce" || path == "/api/batch-enforce" {
@@ -427,17 +432,6 @@ func getObjectFromJson(body []byte, path string) (string, string, bool) {
 // of their own organization and executed against another organization's object.
 func getObjects(ctx *context.Context) ([]Object, error) {
 	path := getRequestPath(ctx)
-	if path == "/api/mcp" && ctx.Request.Method == http.MethodPost {
-		objects, err := getMcpObjects(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if len(objects) == 0 {
-			objects = []Object{{}}
-		}
-		return objects, nil
-	}
-
 	owner, name, err := getObject(ctx)
 	if err != nil {
 		return nil, err
@@ -502,24 +496,8 @@ func getRequestPath(ctx *context.Context) string {
 func getUrlPath(ctx *context.Context) string {
 	urlPath := getRequestPath(ctx)
 
-	if strings.HasPrefix(urlPath, "/cas") && (strings.HasSuffix(urlPath, "/serviceValidate") || strings.HasSuffix(urlPath, "/proxy") || strings.HasSuffix(urlPath, "/proxyValidate") || strings.HasSuffix(urlPath, "/validate") || strings.HasSuffix(urlPath, "/p3/serviceValidate") || strings.HasSuffix(urlPath, "/p3/proxyValidate") || strings.HasSuffix(urlPath, "/samlValidate")) {
-		return "/cas"
-	}
-
-	if strings.HasPrefix(urlPath, "/scim") {
-		return "/scim"
-	}
-
 	if strings.HasPrefix(urlPath, "/api/login/oauth") {
 		return "/api/login/oauth"
-	}
-
-	if strings.HasPrefix(urlPath, "/api/oauth/register") {
-		return "/api/oauth/register"
-	}
-
-	if strings.HasPrefix(urlPath, "/api/webauthn") {
-		return "/api/webauthn"
 	}
 
 	if strings.HasPrefix(urlPath, "/api/saml/redirect") {
@@ -531,21 +509,6 @@ func getUrlPath(ctx *context.Context) string {
 	}
 
 	return urlPath
-}
-
-func getExtraInfo(ctx *context.Context, urlPath string) map[string]interface{} {
-	var extra map[string]interface{}
-	if urlPath == "/api/mcp" {
-		var req mcpself.McpRequest
-		if err := json.Unmarshal(ctx.Input.RequestBody, &req); err != nil || req.Method == "" {
-			return nil
-		}
-
-		return map[string]interface{}{
-			"detailPathUrl": req.Method,
-		}
-	}
-	return extra
 }
 
 func getImpersonateUser(ctx *context.Context, subOwner, subName, username string) (string, string, string) {
@@ -579,20 +542,23 @@ func getImpersonateUser(ctx *context.Context, subOwner, subName, username string
 
 func ApiFilter(ctx *context.Context) {
 	urlPath := getUrlPath(ctx)
-	// the MCP server has no SSE stream to open with GET, so the Streamable HTTP transport requires 405 for it
-	if urlPath == "/api/mcp" && ctx.Request.Method != http.MethodPost && ctx.Request.Method != http.MethodOptions {
-		ctx.Output.Header("Allow", http.MethodPost)
-		ctx.Output.SetStatus(http.StatusMethodNotAllowed)
-		ctx.Output.Body([]byte{})
-		return
-	}
-
 	// before the subject is read: it may sign out a session left by another application's token
 	if !checkDynamicClientSession(ctx, urlPath) {
 		return
 	}
 
 	subOwner, subName := getSubject(ctx)
+	// ending the sessions of a disabled user can miss one, so the user is refused here too
+	forbidden, err := isForbiddenUser(subOwner, subName)
+	if err == nil && forbidden {
+		err = clearSessionOfToken(ctx)
+		subOwner, subName = "anonymous", "anonymous"
+	}
+	if err != nil {
+		responseError(ctx, err.Error())
+		return
+	}
+
 	// stash current user info into request context for controllers
 	username := ""
 	if !(subOwner == "anonymous" && subName == "anonymous") {
@@ -614,11 +580,9 @@ func ApiFilter(ctx *context.Context) {
 	}
 
 	method := ctx.Request.Method
-	extraInfo := getExtraInfo(ctx, urlPath)
 
 	objects := []Object{{}}
 	if urlPath != "/api/get-app-login" && urlPath != "/api/get-resource" {
-		var err error
 		objects, err = getObjects(ctx)
 		if err != nil {
 			responseError(ctx, err.Error())
@@ -627,13 +591,9 @@ func ApiFilter(ctx *context.Context) {
 	}
 	objOwner, objName := objects[0].Owner, objects[0].Name
 
-	if strings.HasPrefix(urlPath, "/api/notify-payment") {
-		urlPath = "/api/notify-payment"
-	}
-
 	isAllowed := true
 	for _, obj := range objects {
-		allowed, err := authz.IsAllowed(subOwner, subName, method, urlPath, obj.Owner, obj.Name, extraInfo)
+		allowed, err := authz.IsAllowed(subOwner, subName, method, urlPath, obj.Owner, obj.Name)
 		if err != nil {
 			responseError(ctx, err.Error())
 			return
@@ -646,33 +606,6 @@ func ApiFilter(ctx *context.Context) {
 		}
 	}
 
-	// a delegated admin may administer the users, groups and applications in their scope, the controllers check
-	// the objects against the scope
-	scope, err := checkDelegatedAdmin(ctx, subOwner, subName, method, urlPath, objects)
-	if err != nil {
-		responseError(ctx, err.Error())
-		return
-	}
-	if scope != nil && !isAllowed {
-		isAllowed = true
-		objOwner, objName = objects[0].Owner, objects[0].Name
-	}
-
-	// the separation of the system, security and audit admins narrows what an allowed admin may do
-	if isAllowed {
-		err := object.CheckAdminDuty(subOwner, subName, method, urlPath, objOwner, objName)
-		if dutyErr, ok := err.(*object.AdminDutyError); ok {
-			responseError(ctx, translateAdminDutyError(ctx, dutyErr))
-			return
-		}
-	}
-
-	if method != "GET" && !strings.HasSuffix(urlPath, "-entry") {
-		util.SafeGoroutine(func() {
-			writePermissionLog(objOwner, subOwner, subName, method, urlPath, isAllowed)
-		})
-	}
-
 	result := "deny"
 	if isAllowed {
 		result = "allow"
@@ -681,10 +614,6 @@ func ApiFilter(ctx *context.Context) {
 	if willLog(subOwner, subName, method, urlPath, objOwner, objName) {
 		logLine := fmt.Sprintf("subOwner = %s, subName = %s, method = %s, urlPath = %s, obj.Owner = %s, obj.Name = %s, result = %s",
 			subOwner, subName, method, urlPath, objOwner, objName, result)
-		extra := formatExtraInfo(extraInfo)
-		if extra != "" {
-			logLine += fmt.Sprintf(", extraInfo = %s", extra)
-		}
 		fmt.Println(logLine)
 		util.LogInfo(ctx, logLine)
 	}
@@ -714,12 +643,23 @@ func ApiFilter(ctx *context.Context) {
 	}
 }
 
+func isForbiddenUser(owner string, name string) (bool, error) {
+	if owner == "anonymous" || owner == "app" {
+		return false, nil
+	}
+
+	user, err := object.GetUser(util.GetId(owner, name))
+	if err != nil {
+		return false, err
+	}
+	return user != nil && user.IsForbidden, nil
+}
+
 // dynamicClientApis are the only APIs a session signed in with the access token of a dynamically
 // registered client may call: anyone can register such a client and get users to authorize it
 var dynamicClientApis = []string{
 	"/api/userinfo",
 	"/api/user",
-	"/api/mcp",
 	"/api/login/oauth",
 }
 
@@ -786,7 +726,7 @@ func isClientSessionApiAllowed(application *object.Application, userId string, u
 		return util.InSlice(crossOrgClientApis, urlPath)
 	}
 	if application.IsDynamicClient() {
-		return util.InSlice(dynamicClientApis, urlPath) || strings.HasPrefix(urlPath, "/api/server/")
+		return util.InSlice(dynamicClientApis, urlPath)
 	}
 	return true
 }
@@ -797,58 +737,4 @@ func isCrossOrgClient(application *object.Application, userId string) bool {
 	}
 	owner, _ := util.GetOwnerAndNameFromIdNoCheck(userId)
 	return owner != application.Organization
-}
-
-func writePermissionLog(objOwner, subOwner, subName, method, urlPath string, allowed bool) {
-	providers, err := object.GetProvidersByCategory(objOwner, "Log")
-	if err != nil {
-		return
-	}
-
-	severity := "info"
-	if !allowed {
-		severity = "warning"
-	}
-	message := fmt.Sprintf("sub=%s/%s method=%s url=%s objOwner=%s allowed=%v", subOwner, subName, method, urlPath, objOwner, allowed)
-
-	for _, provider := range providers {
-		// System Log is a pull-based collector; it does not accept Write calls.
-		if provider.Type == "System Log" {
-			continue
-		}
-		if provider.State == "Disabled" {
-			continue
-		}
-		logProvider, err := object.GetLogProviderFromProvider(provider)
-		if err != nil {
-			continue
-		}
-		_ = logProvider.Write(severity, message)
-	}
-}
-
-func formatExtraInfo(extra map[string]interface{}) string {
-	if extra == nil {
-		return ""
-	}
-	b, err := json.Marshal(extra)
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
-// translateAdminDutyError names each message literally, for the i18n generator
-func translateAdminDutyError(ctx *context.Context, err *object.AdminDutyError) string {
-	switch err.Key {
-	case "The audit admin can only view, not change anything":
-		return T(ctx, "enterprise:The audit admin can only view, not change anything")
-	case "Only the audit admin can view the audit records":
-		return T(ctx, "enterprise:Only the audit admin can view the audit records")
-	case "The security admin can only manage permissions, roles, certs and security settings":
-		return T(ctx, "enterprise:The security admin can only manage permissions, roles, certs and security settings")
-	case "Only the security admin can manage permissions, roles, certs and security settings":
-		return T(ctx, "enterprise:Only the security admin can manage permissions, roles, certs and security settings")
-	}
-	return err.Key
 }

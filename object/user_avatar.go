@@ -27,6 +27,9 @@ import (
 	"github.com/casdoor/casdoor/util"
 )
 
+// maxDownloadSize limits the pages and pictures fetched from other servers, they are held in memory
+const maxDownloadSize = 5 << 20
+
 func downloadImage(client *http.Client, url string) (*bytes.Buffer, string, error) {
 	// Download the image
 	req, err := http.NewRequest("GET", url, nil)
@@ -68,9 +71,13 @@ func downloadImage(client *http.Client, url string) (*bytes.Buffer, string, erro
 
 	// Save the image to a bytes.Buffer
 	buffer := &bytes.Buffer{}
-	_, err = io.Copy(buffer, resp.Body)
+	_, err = io.Copy(buffer, io.LimitReader(resp.Body, maxDownloadSize+1))
 	if err != nil {
 		return nil, "", err
+	}
+	if buffer.Len() > maxDownloadSize {
+		fmt.Printf("downloadImage() error for url [%s]: the answer is larger than %d bytes\n", url, maxDownloadSize)
+		return nil, "", nil
 	}
 
 	return buffer, fileExtension, nil
@@ -132,6 +139,10 @@ func (user *User) refreshAvatar() (bool, error) {
 		avatarUrl, err := getPermanentAvatarUrlFromBuffer(user.Owner, user.Name, fileBuffer, ext, true)
 		if err != nil {
 			return false, err
+		}
+		// without a storage provider the picture has no address
+		if avatarUrl == "" {
+			return false, nil
 		}
 		user.Avatar = avatarUrl
 		return true, nil

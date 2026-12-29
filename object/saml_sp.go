@@ -68,14 +68,7 @@ func ParseSamlResponse(samlResponse string, provider *Provider, host string, req
 		return nil, err
 	}
 
-	userInfoMap := make(map[string]string)
-	for spAttr, idpAttr := range provider.UserMapping {
-		for _, attr := range assertionInfo.Values {
-			if attr.Name == idpAttr {
-				userInfoMap[spAttr] = attr.Values[0].Value
-			}
-		}
-	}
+	userInfoMap := mapSamlAttributes(assertionInfo.Values, provider.UserMapping)
 	userInfoMap["id"] = assertionInfo.NameID
 
 	customUserInfo := &idp.CustomUserInfo{}
@@ -103,6 +96,19 @@ func ParseSamlResponse(samlResponse string, provider *Provider, host string, req
 	}
 
 	return userInfo, err
+}
+
+// mapSamlAttributes picks the mapped attributes, an attribute may come without a value
+func mapSamlAttributes(values saml2.Values, userMapping map[string]string) map[string]string {
+	userInfoMap := make(map[string]string)
+	for spAttr, idpAttr := range userMapping {
+		for _, attr := range values {
+			if attr.Name == idpAttr && len(attr.Values) > 0 {
+				userInfoMap[spAttr] = attr.Values[0].Value
+			}
+		}
+	}
+	return userInfoMap
 }
 
 // checkSamlAssertion enforces what gosaml2 only reports in WarningInfo: the assertion
@@ -228,9 +234,6 @@ func buildSpKeyStore() (dsig.X509KeyStore, error) {
 	cert, err := getCert("admin", "cert-built-in")
 	if err != nil {
 		return nil, err
-	}
-	if cert != nil && cert.IsHsmKey() {
-		return nil, fmt.Errorf("the private key of the cert: admin/cert-built-in is in the HSM, Casdoor can't sign SAML requests to identity providers with it")
 	}
 	if cert == nil || cert.Certificate == "" || cert.PrivateKey == "" {
 		return nil, fmt.Errorf("the cert: admin/cert-built-in is not found")

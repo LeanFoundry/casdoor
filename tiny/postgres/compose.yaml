@@ -1,0 +1,56 @@
+# Minimal PostgreSQL 17 for Casdoor (and a few more small apps) when no tiny-k8s platform Postgres runs.
+# Same tuning and access rules as tiny-k8s stack/platform; docs/postgres.html explains each setting.
+#   cp .env.example .env && chmod 600 .env    # then set POSTGRES_SUPERUSER_PASSWORD
+#   docker compose up -d
+#   kubectl create namespace casdoor
+#   PG_HOST=172.18.0.1 ./pg-newdb casdoor casdoor   # role + database, and the Secret casdoor/pg-casdoor
+# The image adds PgBouncer (transaction pooling) on PGB_PORT next to Postgres on PG_PORT; apps
+# connect through PgBouncer. PG_BIND is the only address both are published on: 127.0.0.1 by
+# default; for KubeSolo pods use the node network's gateway (tiny-k8s: 172.18.0.1) and pass it
+# to pg-newdb and tiny/k8s/apply as PG_HOST, with PG_PORT=6432 for apply.
+name: casdoor-pg
+services:
+  postgres:
+    build: .
+    image: localhost/casdoor-pg:17
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - password_encryption=scram-sha-256
+      # a few small databases: small buffers, few connections, no JIT/parallel workers
+      - -c
+      - shared_buffers=24MB
+      - -c
+      - max_connections=40
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=16MB
+      - -c
+      - jit=off
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_worker_processes=4
+      - -c
+      - autovacuum_max_workers=1
+      - -c
+      - huge_pages=off
+    mem_limit: 128m
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set it in .env}
+    ports:
+      - "${PG_BIND:-127.0.0.1}:${PG_PORT:-5432}:5432"
+      - "${PG_BIND:-127.0.0.1}:${PGB_PORT:-6432}:6432"
+    volumes:
+      - ./data:/var/lib/postgresql/data
+      - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      # Postgres on TCP (after first-run init) and PgBouncer's socket (no login, so no log line)
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 && test -S /run/pgbouncer/.s.PGSQL.6432"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

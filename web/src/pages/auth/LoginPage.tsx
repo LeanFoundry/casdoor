@@ -1,8 +1,10 @@
 import * as React from "react";
 import i18next from "i18next";
 import {Link, useLocation, useNavigate, useParams} from "react-router-dom";
+import {ChevronDown, UserRound} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Checkbox} from "@/components/ui/checkbox";
+import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@/components/ui/collapsible";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
@@ -14,27 +16,18 @@ import {SigninMethodTabs} from "@/components/auth/SigninMethodTabs";
 import {MfaVerify, NextMfa, RequiredMfa} from "@/components/auth/MfaVerify";
 import {AgreementCheckbox, isSigninAgreementShown} from "@/components/auth/AgreementModal";
 import {DeviceLoginPanel} from "@/components/auth/DeviceLoginPanel";
-import {CertLoginPanel, CertLoginParams} from "@/components/auth/CertLoginPanel";
 import {GoogleOneTap} from "@/components/auth/GoogleOneTap";
-import {FaceRecognitionCommonModal} from "@/components/common/FaceRecognitionCommonModal";
-import {FaceRecognitionModal} from "@/components/common/FaceRecognitionModal";
 import {ProviderButtons, getVisibleProviders} from "@/components/auth/ProviderButtons";
-import {WeChatLoginPanel} from "@/components/auth/WeChatLoginPanel";
-import {QrCornerSwitch, WeChatQrConnectPanel} from "@/components/auth/WeChatQrConnectPanel";
-import {needsWeChatQrDialog} from "@/components/auth/WeChatQrDialog";
 import {OrganizationSelect} from "@/components/common/OrganizationSelect";
 import {RedirectForm} from "@/components/auth/RedirectForm";
-import {CountryCodeSelect} from "@/components/common/CountryCodeSelect";
 import {PasswordInput} from "@/components/common/PasswordInput";
-import {useSendCode, type CaptchaValues} from "@/components/auth/SendCodeInput";
-import {CodeInput, VerificationCodeLength} from "@/components/auth/CodeInput";
+import type {CaptchaValues} from "@/components/auth/SendCodeInput";
 import {CaptchaModal, type CaptchaHandle} from "@/components/common/CaptchaModal";
 import {getCaptchaProvider} from "@/lib/captcha";
 import {useAccount} from "@/hooks/use-account";
 import {authConfig} from "@/auth/Auth";
 import * as Util from "@/auth/Util";
 import * as Provider from "@/auth/Provider";
-import {signInWithWebAuthn} from "@/auth/webauthn";
 import * as Obfuscator from "@/auth/Obfuscator";
 import * as ApplicationBackend from "@/backend/ApplicationBackend";
 import * as AuthBackend from "@/backend/AuthBackend";
@@ -42,44 +35,23 @@ import * as UserBackend from "@/backend/UserBackend";
 import * as OrganizationBackend from "@/backend/OrganizationBackend";
 import * as Setting from "@/lib/setting";
 
-type LoginType = "login" | "code" | "cas" | "saml" | "device";
-type LoginMethod = "password" | "verificationCode" | "verificationCodeEmail" | "verificationCodePhone" | "ldap" | "webAuthn" | "wechat" | "faceId" | "magicLink" | "device" | "certificate";
+type LoginType = "login" | "code" | "saml" | "device";
+type LoginMethod = "password" | "magicLink" | "device";
 
+/** The first of the application's sign-in methods the page offers. */
 function getDefaultLoginMethod(application: any): LoginMethod {
-  const first = application?.signinMethods?.[0];
-  switch (first?.name) {
-  case "Password":
-    return "password";
-  case "Verification code":
-    switch (first?.rule) {
-    case "All":
-      return "verificationCode";
-    case "Email only":
-      return "verificationCodeEmail";
-    case "Phone only":
-      return "verificationCodePhone";
+  for (const item of application?.signinMethods ?? []) {
+    switch (item?.name) {
+    case "Password":
+      return "password";
+    case "Magic link":
+      return "magicLink";
+    case "Device login":
+      if (item?.rule === "Tab") {
+        return "device";
+      }
+      break;
     }
-    break;
-  case "LDAP":
-    return "ldap";
-  case "WebAuthn":
-    return "webAuthn";
-  case "Face ID":
-    return "faceId";
-  case "Magic link":
-    return "magicLink";
-  case "Certificate":
-    return "certificate";
-  case "Device login":
-    if (first?.rule === "Tab") {
-      return "device";
-    }
-    break;
-  case "WeChat":
-    if (first?.rule === "Tab" || first?.rule === "None") {
-      return "wechat";
-    }
-    break;
   }
   return "password";
 }
@@ -90,18 +62,11 @@ function getDefaultLoginMethod(application: any): LoginMethod {
  */
 const SIGNIN_METHOD_KEYS = new Map<string, LoginMethod>([
   ["Password-All", "password"],
-  ["Password-Non-LDAP", "password"],
-  ["Verification code-All", "verificationCode"],
-  ["Verification code-Email only", "verificationCodeEmail"],
-  ["Verification code-Phone only", "verificationCodePhone"],
-  ["WebAuthn-None", "webAuthn"],
-  ["LDAP-None", "ldap"],
-  ["Face ID-None", "faceId"],
   ["Device login-Tab", "device"],
-  ["WeChat-Tab", "wechat"],
-  ["WeChat-None", "wechat"],
-  ["Certificate-None", "certificate"],
 ]);
+
+/** With the providers on top, these items stay outside the folded "Internal user" form. */
+const PAGE_LEVEL_SIGNIN_ITEMS = ["Select organization", "Providers", "Agreement", "Signup link"];
 
 function getSigninMethods(application: any, type: string) {
   const methods: {value: LoginMethod; label: string}[] = [];
@@ -122,10 +87,7 @@ function getSigninMethods(application: any, type: string) {
     if (!value) {
       return;
     }
-    let label = signinMethod.name === signinMethod.displayName ? getSigninMethodLabel(value) : signinMethod.displayName;
-    if (signinMethods.length >= 4 && label === "Verification code") {
-      label = "Code";
-    }
+    const label = signinMethod.name === signinMethod.displayName ? getSigninMethodLabel(value) : signinMethod.displayName;
     methods.push({value, label});
   });
 
@@ -134,104 +96,28 @@ function getSigninMethods(application: any, type: string) {
 
 function getSigninMethodLabel(method: LoginMethod) {
   switch (method) {
-  case "password":
-    return i18next.t("general:Password");
-  case "ldap":
-    return i18next.t("login:LDAP");
-  case "webAuthn":
-    return i18next.t("login:WebAuthn");
-  case "faceId":
-    return i18next.t("login:Face ID");
   case "magicLink":
     return i18next.t("login:Magic link");
   case "device":
     return i18next.t("login:Device login");
-  case "wechat":
-    return i18next.t("login:WeChat");
-  case "certificate":
-    return i18next.t("login:UKey or certificate");
   default:
-    return i18next.t("login:Verification code");
+    return i18next.t("general:Password");
   }
 }
 
 /** The antd page's getPlaceholder(): what the single credential field accepts. */
 function getUsernameRequiredMessage(method: LoginMethod | undefined) {
-  switch (method) {
-  case "magicLink":
-  case "verificationCodeEmail":
-    return i18next.t("login:Please input your Email!");
-  case "verificationCodePhone":
-    return i18next.t("login:Please input your Phone!");
-  case "ldap":
-    return i18next.t("login:Please input your LDAP username!");
-  default:
-    return i18next.t("login:Please input your Email or Phone!");
-  }
+  return method === "magicLink"
+    ? i18next.t("login:Please input your Email!")
+    : i18next.t("login:Please input your username or Email!");
 }
 
 function getUsernameLabel(method: LoginMethod | undefined) {
-  switch (method) {
-  case "verificationCode":
-    return i18next.t("login:Email or phone");
-  case "magicLink":
-  case "verificationCodeEmail":
-    return i18next.t("general:Email");
-  case "verificationCodePhone":
-    return i18next.t("general:Phone");
-  case "ldap":
-    return i18next.t("login:LDAP username, Email or phone");
-  default:
-    return i18next.t("login:username, Email or phone");
-  }
-}
-
-/** The backend's answer to a verification-code sign-in of an email or phone that has no account yet. */
-const NextSignup = "NextSignup";
-
-/** A phone number typed without a country code belongs to the organization's only country, if it has just one. */
-function getOnlyCountryCode(application: any): string {
-  const countryCodes = application?.organizationObj?.countryCodes ?? [];
-  return countryCodes.length === 1 ? countryCodes[0] : "";
-}
-
-/** Which of the three verification-code methods the "Verification code" tab stands for. */
-function getCodeLoginMethod(application: any): LoginMethod {
-  const rule = (application?.signinMethods ?? []).find(
-    (item: any) => item.name === "Verification code" && !Setting.isSigninMethodHidden(item),
-  )?.rule;
-  if (rule === "Email only") {
-    return "verificationCodeEmail";
-  }
-  if (rule === "Phone only") {
-    return "verificationCodePhone";
-  }
-  return "verificationCode";
+  return method === "magicLink" ? i18next.t("general:Email") : i18next.t("login:username or Email");
 }
 
 function getSigninMethodName(method: LoginMethod) {
-  if (method === "password") {
-    return "Password";
-  }
-  if (method.startsWith("verificationCode")) {
-    return "Verification code";
-  }
-  if (method === "ldap") {
-    return "LDAP";
-  }
-  if (method === "webAuthn") {
-    return "WebAuthn";
-  }
-  if (method === "faceId") {
-    return "Face ID";
-  }
-  if (method === "magicLink") {
-    return "Magic link";
-  }
-  if (method === "certificate") {
-    return "Certificate";
-  }
-  return "Password";
+  return method === "magicLink" ? "Magic link" : "Password";
 }
 
 /**
@@ -318,11 +204,7 @@ export default function LoginPage({type = "login", application: applicationProp,
     const query = new URLSearchParams(location.search);
     return query.get("username") || query.get("login_hint") || "";
   });
-  const [countryCode, setCountryCode] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [code, setCode] = React.useState("");
-  // the verification-code method asks for the address first, and for the code only once it has been sent there
-  const [codeSentTo, setCodeSentTo] = React.useState("");
   const [signinErrors, setSigninErrors] = React.useState<Record<string, string>>({});
   const [autoSignin, setAutoSignin] = React.useState(true);
   const [loading, setLoading] = React.useState(false);
@@ -330,8 +212,6 @@ export default function LoginPage({type = "login", application: applicationProp,
   const [captchaVisible, setCaptchaVisible] = React.useState(false);
   const [pendingValues, setPendingValues] = React.useState<any>(null);
   const [agreed, setAgreed] = React.useState(true);
-  const [wechatQrShown, setWechatQrShown] = React.useState(false);
-  const [faceValues, setFaceValues] = React.useState<any>(null);
   const [captchaValues, setCaptchaValues] = React.useState<CaptchaValues | undefined>(undefined);
   const captchaRef = React.useRef<CaptchaHandle | null>(null);
   const [saml, setSaml] = React.useState<{response: string; redirectUrl: string; relayState: string} | null>(null);
@@ -341,6 +221,8 @@ export default function LoginPage({type = "login", application: applicationProp,
   const [magicLinkSent, setMagicLinkSent] = React.useState(false);
   const [magicLinkVerifying, setMagicLinkVerifying] = React.useState(false);
   const [captchaForMagicLink, setCaptchaForMagicLink] = React.useState(false);
+  // with sign-in providers on top, the password form waits behind "Internal user"
+  const [internalUserOpen, setInternalUserOpen] = React.useState(false);
 
   const owner = params.owner;
   const applicationName = params.applicationName ?? authConfig.appName;
@@ -375,7 +257,6 @@ export default function LoginPage({type = "login", application: applicationProp,
         return;
       }
       setApplication(app);
-      setCountryCode(app?.organizationObj?.countryCodes?.[0] ?? "");
       setLoginMethod(getDefaultLoginMethod(app));
       setAgreed(true);
       setAutoSignin(Setting.getAutoSigninDefaultValue(app));
@@ -389,13 +270,10 @@ export default function LoginPage({type = "login", application: applicationProp,
       };
     }
 
-    if (type === "code" || type === "cas" || type === "device") {
-      const loginParams =
-        type === "cas"
-          ? Util.getCasLoginParameters("admin", params.casApplicationName)
-          : type === "device"
-            ? {userCode: params.userCode, type}
-            : Util.getOAuthGetParameters();
+    if (type === "code" || type === "device") {
+      const loginParams = type === "device"
+        ? {userCode: params.userCode, type}
+        : Util.getOAuthGetParameters();
       AuthBackend.getApplicationLogin(loginParams)
         .then((res: any) => {
           if (res.status === "ok") {
@@ -592,19 +470,6 @@ export default function LoginPage({type = "login", application: applicationProp,
     }
   };
 
-  const handleCasLoginResult = (res: any, casParams: any) => {
-    let message = "Logged in successfully. ";
-    if (casParams.service === "") {
-      message += "Now you can visit apps protected by Casdoor.";
-    }
-    Setting.showMessage("success", message);
-    if (casParams.service !== "") {
-      const newUrl = new URL(casParams.service);
-      newUrl.searchParams.append("ticket", res.data);
-      Setting.goToLink(newUrl.toString());
-    }
-  };
-
   const interactiveResultHandlers = new Map<string, (res: any, values: any, authParams: any) => void>([
     [Setting.RequiredUpdatePassword, () => Setting.goToUpdatePassword(application?.name)],
     [RequiredMfa, () => {
@@ -618,14 +483,6 @@ export default function LoginPage({type = "login", application: applicationProp,
     }],
     // hand over every enabled factor: MfaVerify starts on the preferred one and lets the user switch
     [NextMfa, (res, values, authParams) => setMfa({props: res.data2, values: {...values, providerBack: values.provider, provider: ""}, authParams})],
-    ["SelectPlan", (res, values) => {
-      const pricing = res.data2;
-      Setting.goToLink(`/select-plan/${pricing.owner}/${pricing.name}?user=${values.username}`);
-    }],
-    ["BuyPlanResult", (res) => {
-      const sub = res.data2;
-      Setting.goToLink(`/buy-plan/${sub.owner}/${sub.pricing}/result?subscription=${sub.name}`);
-    }],
   ]);
 
   const checkMfa = (res: any, values: any, authParams: any, onDone: (res: any) => void) => {
@@ -637,13 +494,8 @@ export default function LoginPage({type = "login", application: applicationProp,
     }
   };
 
-  /** Stamps the payload with what the current request is: CAS, SAML, OAuth or a plain login. */
+  /** Stamps the payload with what the current request is: SAML, OAuth or a plain login. */
   const applyRequestType = (values: Record<string, any>) => {
-    if (type === "cas") {
-      values.type = type;
-      return values;
-    }
-
     const oAuthParams = Util.getOAuthGetParameters();
     values.type = oAuthParams?.responseType ?? (type === "device" ? "device" : "login");
     // A code handed to Casdoor's own /callback would be read there as a social-login
@@ -689,7 +541,7 @@ export default function LoginPage({type = "login", application: applicationProp,
       language: Setting.getLanguage(),
     };
 
-    if (loginMethod === "password" || loginMethod === "ldap") {
+    if (loginMethod === "password") {
       const organization = application.organizationObj;
       const [cipher, errorMessage] = Obfuscator.encryptByPasswordObfuscator(
         organization?.passwordObfuscatorType,
@@ -702,13 +554,6 @@ export default function LoginPage({type = "login", application: applicationProp,
       }
       values.password = cipher;
       values.loginMethod = loginMethod;
-    } else if (loginMethod !== "webAuthn" && loginMethod !== "faceId") {
-      values.code = code;
-      values.username = username;
-      values.password = "";
-      if (loginMethod === "verificationCodePhone") {
-        values.countryCode = countryCode;
-      }
     }
 
     return applyRequestType(values);
@@ -722,29 +567,14 @@ export default function LoginPage({type = "login", application: applicationProp,
     }
 
     const value = username.trim();
-    if (isPhoneCodeMethod) {
-      if (countryCode === "" && !application.organizationObj?.countryCodes?.[0]) {
-        found.countryCode = i18next.t("signup:Please select your country code!");
-      } else if (value === "") {
-        found.username = i18next.t("signup:Please input your phone number!");
-      } else if (!Setting.isValidPhone(value, countryCode)) {
-        found.username = i18next.t("signup:The input is not valid Phone!");
-      }
-    } else if (value === "") {
-      if (loginMethod !== "webAuthn") {
-        found.username = getUsernameRequiredMessage(loginMethod);
-      }
-    } else if (loginMethod === "verificationCode" && !Setting.isValidEmail(value) && !Setting.isValidPhone(value, getOnlyCountryCode(application))) {
-      found.username = i18next.t("login:The input is not valid Email or phone number!");
-    } else if ((loginMethod === "verificationCodeEmail" || loginMethod === "magicLink") && !Setting.isValidEmail(value)) {
+    if (value === "") {
+      found.username = getUsernameRequiredMessage(loginMethod);
+    } else if (loginMethod === "magicLink" && !Setting.isValidEmail(value)) {
       found.username = i18next.t("login:The input is not valid Email!");
     }
 
-    if ((loginMethod === "password" || loginMethod === "ldap") && password === "") {
+    if (loginMethod === "password" && password === "") {
       found.password = i18next.t("login:Please input your password!");
-    }
-    if (isCodeMethod && codeSentTo !== "" && code.length < VerificationCodeLength) {
-      found.code = i18next.t("login:Please input your code!");
     }
     return found;
   };
@@ -769,10 +599,6 @@ export default function LoginPage({type = "login", application: applicationProp,
       Setting.goToLink(`/login/saml/authorize/${name}/${application.name}-org-${name}?${searchParams.toString()}`);
       return;
     }
-    if (Setting.getRoutePath().startsWith("/cas")) {
-      Setting.goToLink(`/cas/${application.name}-org-${name}/${name}/login?${searchParams.toString()}`);
-      return;
-    }
     searchParams.set("orgChoiceMode", "None");
     Setting.goToLink(`/login/${name}?${searchParams.toString()}`);
   };
@@ -790,9 +616,7 @@ export default function LoginPage({type = "login", application: applicationProp,
       captchaValue?.captchaToken ?? "",
       captchaValue?.clientSecret ?? "",
       "magicLink",
-      "",
       username.trim(),
-      "email",
       Setting.getApplicationName(application),
       "",
       location.pathname + location.search,
@@ -804,6 +628,7 @@ export default function LoginPage({type = "login", application: applicationProp,
           refreshInlineCaptcha();
         }
       })
+      .catch((error) => Setting.showMessage("error", `${i18next.t("general:Failed to connect to server")}: ${error}`))
       .finally(() => setLoading(false));
   };
 
@@ -847,60 +672,30 @@ export default function LoginPage({type = "login", application: applicationProp,
 
   const doLogin = (values: any) => {
     setLoading(true);
-    Setting.setSigninLanguage(Setting.getLanguage());
 
     // a widget captcha is single-use, so a rejected sign-in needs a fresh one
     const usedInlineCaptcha = Setting.isInlineCaptchaEnabled(application) && captchaValues !== undefined;
     const onRejected = () => {
-      if (usedInlineCaptcha && !String(values.signinMethod).includes("Verification code")) {
+      if (usedInlineCaptcha) {
         refreshInlineCaptcha();
       }
     };
 
-    if (type === "cas") {
-      const casParams = Util.getCasParameters();
-      AuthBackend.loginCas(values, casParams)
-        .then((res: any) => {
-          if (res.status === "ok") {
-            checkMfa(res, values, casParams, (ok) => handleCasLoginResult(ok, casParams));
-          } else {
-            Setting.showMessage("error", `${i18next.t("application:Failed to sign in")}: ${res.msg}`);
-            onRejected();
-          }
-        })
-        .finally(stopLoading);
-      return;
-    }
-
     const oAuthParams = Util.getOAuthGetParameters();
     AuthBackend.login(values, oAuthParams)
       .then((res: any) => {
-        if (res.status === "ok" && res.data === NextSignup) {
-          goToCodeSignup(res.data2, values.code);
-        } else if (res.status === "ok") {
+        if (res.status === "ok") {
           checkMfa(res, values, oAuthParams, (ok) => handleLoginResult(ok, values, oAuthParams));
         } else {
           Setting.showMessage("error", `${i18next.t("application:Failed to sign in")}: ${res.msg}`);
           onRejected();
         }
       })
+      .catch((error) => Setting.showMessage("error", `${i18next.t("general:Failed to connect to server")}: ${error}`))
       .finally(() => {
         localStorage.setItem("lastLoginOrg", values?.organization || "");
         stopLoading();
       });
-  };
-
-  /**
-   * The code proved an email or phone that has no account: the signup page takes it as
-   * verified, with the same code, and asks for the rest of the application's signup items.
-   */
-  const goToCodeSignup = (address: any, code: string) => {
-    const signupUrl = Setting.getSignupLink(application);
-    if (!signupUrl?.startsWith("/")) {
-      return;
-    }
-    Setting.storeSigninUrl();
-    navigate(signupUrl, {state: {verifiedAddress: {...address, code}}});
   };
 
   /** the user rejected this device-code sign-in from the approval page */
@@ -931,23 +726,6 @@ export default function LoginPage({type = "login", application: applicationProp,
       .catch((err: any) => Setting.showMessage("error", err.message));
   };
 
-  const doWebAuthnLogin = (values: any) => {
-    const oAuthParams = Util.getOAuthGetParameters();
-    setLoading(true);
-    signInWithWebAuthn(application, username, values, oAuthParams)
-      .then((res: any) => {
-        if (res?.status === "ok") {
-          checkMfa(res, values, oAuthParams, (ok) => handleLoginResult(ok, values, oAuthParams));
-        } else {
-          Setting.showMessage("error", res?.msg);
-        }
-      })
-      .catch((error: any) => {
-        Setting.showMessage("error", error.message);
-      })
-      .finally(stopLoading);
-  };
-
   const checkAgreement = () => {
     if (isSigninAgreementShown(application) && !agreed) {
       Setting.showMessage("error", i18next.t("signup:Please accept the agreement!"));
@@ -968,10 +746,6 @@ export default function LoginPage({type = "login", application: applicationProp,
     if (!checkAgreement()) {
       return;
     }
-    if (isCodeMethod && codeSentTo === "") {
-      codeSender.request();
-      return;
-    }
     const values = buildValues();
     if (values === null) {
       return;
@@ -982,34 +756,8 @@ export default function LoginPage({type = "login", application: applicationProp,
       return;
     }
 
-    if (loginMethod === "webAuthn") {
-      doWebAuthnLogin(values);
-      return;
-    }
-
-    if (loginMethod === "faceId") {
-      // the backend checks the user exists and picks the provider before the camera opens
-      setLoading(true);
-      fetch(`${Setting.ServerUrl}/api/faceid-signin-begin?owner=${application.organization}&name=${encodeURIComponent(username)}`, {
-        method: "GET",
-        credentials: "include",
-        headers: {"Accept-Language": Setting.getAcceptLanguage()},
-      })
-        .then((res) => res.json())
-        .then((res: any) => {
-          if (res.status === "error") {
-            setLoading(false);
-            Setting.showMessage("error", res.msg);
-            return;
-          }
-          setFaceValues(values);
-        });
-      return;
-    }
-
-    // Password/LDAP sign-in may need a captcha first; the code flow is already
-    // rate-limited by the code itself.
-    if (loginMethod === "password" || loginMethod === "ldap") {
+    // Password sign-in may need a captcha first; the magic link asks for its own in requestMagicLink().
+    if (loginMethod === "password") {
       const captchaRule = Setting.getCaptchaRule(application);
       if (Setting.isInlineCaptchaEnabled(application)) {
         if (captchaRule === Setting.CaptchaRule.Always && !captchaValues?.captchaToken) {
@@ -1071,43 +819,6 @@ export default function LoginPage({type = "login", application: applicationProp,
       application: application.name,
       organization: application.organization,
       signinMethod: "Magic link",
-      code: token,
-      autoSignin: true,
-      language: Setting.getLanguage(),
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [application, location.search, preview]);
-
-  /**
-   * The visitor came back from the certificate sign-in port: its one-time ticket is posted as the credential,
-   * like a magic link, so MFA and every response type behave as for a password sign-in.
-   */
-  const certLoginHandled = React.useRef(false);
-  React.useEffect(() => {
-    if (preview || !application || certLoginHandled.current) {
-      return;
-    }
-    const searchParams = new URLSearchParams(location.search);
-    const token = searchParams.get("certLoginToken");
-    const error = searchParams.get("certLoginError");
-    if (!token && !error) {
-      return;
-    }
-
-    certLoginHandled.current = true;
-    CertLoginParams.forEach((param) => searchParams.delete(param));
-    const query = searchParams.toString();
-    window.history.replaceState(null, "", Setting.withBasePath(`${location.pathname}${query ? `?${query}` : ""}`));
-    setLoginMethod("certificate");
-
-    if (error) {
-      Setting.showMessage("error", error);
-      return;
-    }
-    doLogin(applyRequestType({
-      application: application.name,
-      organization: application.organization,
-      signinMethod: "Certificate",
       code: token,
       autoSignin: true,
       language: Setting.getLanguage(),
@@ -1178,7 +889,7 @@ export default function LoginPage({type = "login", application: applicationProp,
     AuthBackend.login(values, oAuthParams)
       .then((res: any) => {
         if (res.status !== "ok") {
-          redirectWithOAuthError(res.data === "login_required" ? "login_required" : "access_denied", res.msg);
+          redirectWithOAuthError(["login_required", "consent_required"].includes(res.data) ? res.data : "access_denied", res.msg);
         } else if (res.data?.required === true) {
           redirectWithOAuthError("consent_required");
         } else if (interactiveResultHandlers.has(res.data)) {
@@ -1195,10 +906,10 @@ export default function LoginPage({type = "login", application: applicationProp,
   // The redirect runs once from an effect: doing it in render fired one upstream
   // authorization request per re-render, and the provider consumed the first one.
   const singleProviderAuthUrl = React.useMemo(() => {
-    if (!application || preview === "auto" || preview === "theme" || promptNone || application.disableSignin || application.organizationObj?.disableSignin) {
+    if (!application || preview === "auto" || promptNone || application.disableSignin || application.organizationObj?.disableSignin) {
       return null;
     }
-    if (Setting.isPasswordEnabled(application) || Setting.isCodeSigninEnabled(application) || Setting.isWebAuthnEnabled(application) || Setting.isLdapEnabled(application) || Setting.isMagicLinkEnabled(application)) {
+    if (Setting.isPasswordEnabled(application) || Setting.isMagicLinkEnabled(application)) {
       return null;
     }
     const visibleOAuthProviderItems = (application.providers ?? []).filter(
@@ -1207,7 +918,8 @@ export default function LoginPage({type = "login", application: applicationProp,
     if (visibleOAuthProviderItems.length !== 1) {
       return null;
     }
-    return Provider.getAuthUrl(application, visibleOAuthProviderItems[0].provider, "signin");
+    // empty for a provider type the page does not know, opening it would reload the page forever
+    return Provider.getAuthUrl(application, visibleOAuthProviderItems[0].provider, "signin") || null;
   }, [application, preview, promptNone]);
   const singleProviderRedirected = React.useRef(false);
   React.useEffect(() => {
@@ -1217,38 +929,6 @@ export default function LoginPage({type = "login", application: applicationProp,
     singleProviderRedirected.current = true;
     Setting.goToLink(singleProviderAuthUrl);
   }, [singleProviderAuthUrl]);
-
-  const codeDest = username.trim();
-  const codeSender = useSendCode({
-    method: "login",
-    destType: loginMethod === "verificationCodeEmail" || (loginMethod !== "verificationCodePhone" && codeDest.includes("@")) ? "email" : "phone",
-    dest: codeDest,
-    countryCode: loginMethod === "verificationCodePhone" ? countryCode : "",
-    applicationId: application ? Setting.getApplicationName(application) : "",
-    application: application ?? undefined,
-    useInlineCaptcha: application ? Setting.isInlineCaptchaEnabled(application) : false,
-    captchaValue: captchaValues,
-    refreshCaptcha: refreshInlineCaptcha,
-    onSent: () => {
-      setCodeSentTo(codeDest);
-      setCode("");
-    },
-  });
-
-  // another tab starts over from the address
-  React.useEffect(() => {
-    setCodeSentTo("");
-    setCode("");
-  }, [loginMethod]);
-
-  // an organization that offers a single language forces it rather than offering a choice, as the signup page does
-  const orgLanguages = application?.organizationObj?.languages as string[] | undefined;
-  const forcedLanguage = orgLanguages?.length === 1 && Setting.isSigninItemVisible(application, "Languages") ? orgLanguages[0] : "";
-  React.useEffect(() => {
-    if (forcedLanguage !== "" && Setting.getLanguage() !== forcedLanguage) {
-      Setting.setLanguage(forcedLanguage);
-    }
-  }, [forcedLanguage]);
 
   if (saml !== null) {
     return <RedirectForm samlResponse={saml.response} redirectUrl={saml.redirectUrl} relayState={saml.relayState} />;
@@ -1311,9 +991,7 @@ export default function LoginPage({type = "login", application: applicationProp,
           application={application}
           onSuccess={(res) =>
             checkMfa(res, mfa.values, mfa.authParams, (doneRes) =>
-              type === "cas"
-                ? handleCasLoginResult(doneRes, mfa.authParams)
-                : handleLoginResult(doneRes, mfa.values, mfa.authParams),
+              handleLoginResult(doneRes, mfa.values, mfa.authParams),
             )
           }
         />
@@ -1353,44 +1031,21 @@ export default function LoginPage({type = "login", application: applicationProp,
 
   const captchaProvider = getCaptchaProvider(application);
   const passwordEnabled = Setting.isPasswordEnabled(application);
-  const codeEnabled = Setting.isCodeSigninEnabled(application);
-  const ldapEnabled = Setting.isLdapEnabled(application);
-  const webAuthnEnabled = Setting.isWebAuthnEnabled(application);
-  const faceIdEnabled = Setting.isFaceIdEnabled(application);
   const magicLinkEnabled = Setting.isMagicLinkEnabled(application);
-  // an application with a Face ID provider lets the backend do the recognition
-  const hasFaceIdProvider = (application.providers ?? []).some((item: any) => item.provider?.category === "Face ID");
-  const isCodeMethod = (loginMethod ?? "").startsWith("verificationCode");
-  // "Email only" and "Phone only" share the "Verification code" tab, but they are
-  // different methods: the tab has to lead back to the one the application configured
-  const codeMethod = getCodeLoginMethod(application);
-  const isPhoneCodeMethod = loginMethod === "verificationCodePhone";
-  const activeTab = isCodeMethod ? codeMethod : loginMethod;
   // the application lists its methods in the order it wants them shown, each with
   // its own rule and display name
   const methods = getSigninMethods(application, type);
   const showTabs = methods.length > 1;
   // each block of the form can be hidden from "Signin items" in the application
   const isVisible = (name: string) => Setting.isSigninItemVisible(application, name);
-  // the QR panels replace the credential form entirely
-  const isPanelMethod = loginMethod === "wechat" || loginMethod === "device" || loginMethod === "certificate";
+  // the device QR panel replaces the credential form entirely
+  const isPanelMethod = loginMethod === "device";
   // device login is offered next to the form when the application asks for it
   const deviceLoginOnLoginPage = type !== "device" && (application.signinMethods ?? []).some(
     (item: any) => item.name === "Device login" && item.rule === "Login page",
   );
-  // the WeChat QR code can sit next to the form instead of replacing it
-  const wechatOnLoginPage = (application.signinMethods ?? []).some(
-    (item: any) => item.name === "WeChat" && item.rule === "Login page",
-  );
-  // or behind the panel's corner, from the open platform website app; a phone cannot scan its own screen
-  const wechatCornerItem = (application.signinMethods ?? []).some((item: any) => item.name === "WeChat" && item.rule === "Corner") &&
-    !navigator.userAgent.includes("MicroMessenger") && !window.matchMedia("(hover: none) and (pointer: coarse)").matches
-    ? getVisibleProviders(application, "signin").find((item: any) => item.provider?.type === "WeChat" && !needsWeChatQrDialog(item.provider))
-    : undefined;
-  const showWechatQr = wechatQrShown && !!wechatCornerItem;
   // without any credential method there is no form, only the providers
-  const certLoginEnabled = Setting.isCertLoginEnabled(application);
-  const showForm = passwordEnabled || codeEnabled || webAuthnEnabled || ldapEnabled || faceIdEnabled || magicLinkEnabled || certLoginEnabled;
+  const showForm = passwordEnabled || magicLinkEnabled;
 
   if (singleProviderAuthUrl !== null) {
     return <AuthLoading application={application} preview={!!preview} />;
@@ -1420,52 +1075,18 @@ export default function LoginPage({type = "login", application: applicationProp,
   }
 
   const signinItems = (application.signinItems ?? []) as any[];
-  const hasCodeSigninItem = signinItems.some((item: any) => item.name === "Verification code");
+  // the sign-in providers lead the card, and the form of the application's own users folds under them
+  const signinProviderCount = getVisibleProviders(application, "signin").length;
+  const providersFirst = showForm && signinItems.some((item: any) => item.name === "Providers" && item.visible) &&
+    signinProviderCount > 0;
+  // with several providers the card becomes a picker: a heading, a grid of providers, and the internal user as one more tile
+  const federated = providersFirst && signinProviderCount > 1;
 
   /**
    * One entry of the application's "Signin items", rendered in the configured
    * order. An item carries its own label, placeholder and custom CSS, and the
    * "Text N" ones carry raw HTML instead of a widget.
    */
-  /**
-   * The verification-code field, shown once the code has been sent. The application
-   * may place it as its own signin item; when it does not, the antd page renders it
-   * in the password slot, so a code-based sign-in still has somewhere to type the code.
-   */
-  const renderCodeInput = (item: any) => (
-    <div key={item.name} className="verification-code space-y-2">
-      <Label htmlFor="code">{item.label || i18next.t("login:Verification code")}</Label>
-      <CodeInput
-        id="code"
-        className="verification-code-input"
-        autoFocus
-        value={code}
-        onChange={(value) => {
-          setCode(value);
-          clearError("code");
-        }}
-        // the last digit signs in by itself, as Enter would
-        onComplete={() => {
-          if (!loading) {
-            submit();
-          }
-        }}
-      />
-      {fieldError("code")}
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          variant="link"
-          className="verification-code-resend h-auto p-0 text-muted-foreground"
-          disabled={codeSender.seconds > 0 || codeSender.sending}
-          onClick={codeSender.request}
-        >
-          {codeSender.seconds > 0 ? `${i18next.t("login:Resend code")} (${codeSender.seconds}s)` : i18next.t("login:Resend code")}
-        </Button>
-      </div>
-    </div>
-  );
-
   const renderSigninItem = (item: any) => {
     const key = item.name;
     if (Setting.isCustomFormItem(item)) {
@@ -1477,8 +1098,8 @@ export default function LoginPage({type = "login", application: applicationProp,
     }
 
     switch (item.name) {
-    // Logo and Languages are rendered by AuthLayout, which is told about their
-    // visibility, and the browser's own back gesture replaces the back button
+    // the logo is rendered by AuthLayout, the console is English only, and the
+    // browser's own back gesture replaces the back button
     case "Logo":
     case "Languages":
     case "Back button":
@@ -1489,7 +1110,7 @@ export default function LoginPage({type = "login", application: applicationProp,
           key={key}
           className="signin-methods"
           methods={methods}
-          value={activeTab}
+          value={loginMethod}
           onChange={(v) => setLoginMethod(v as LoginMethod)}
         />
       ) : null;
@@ -1500,72 +1121,13 @@ export default function LoginPage({type = "login", application: applicationProp,
         </div>
       );
     case "Username":
-      if (loginMethod === "wechat") {
-        return <WeChatLoginPanel key={key} application={application} />;
-      }
       if (loginMethod === "device") {
         return <DeviceLoginPanel key={key} application={application} onSuccess={completeDeviceLogin} />;
-      }
-      if (loginMethod === "certificate") {
-        return <CertLoginPanel key={key} application={application} />;
-      }
-      if (isCodeMethod && codeSentTo !== "") {
-        return (
-          <div key={key} className="login-code-sent flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2.5 text-sm">
-            <div className="min-w-0">
-              <div className="text-muted-foreground">{i18next.t("login:Code sent to")}</div>
-              <div className="truncate font-medium">{codeSentTo}</div>
-            </div>
-            <Button
-              type="button"
-              variant="link"
-              className="h-auto shrink-0 p-0"
-              onClick={() => {
-                setCodeSentTo("");
-                setCode("");
-                codeSender.resetCountdown();
-              }}
-            >
-              {i18next.t("login:Change")}
-            </Button>
-          </div>
-        );
-      }
-      if (isPhoneCodeMethod) {
-        return (
-          <div key={key} className="signin-phone space-y-2">
-            <Label htmlFor="username">{item.label || i18next.t("general:Phone")}</Label>
-            <div className="flex gap-2">
-              <div className="w-28 max-w-[50%] shrink-0">
-                <CountryCodeSelect
-                  className="px-2"
-                  value={countryCode}
-                  onChange={setCountryCode}
-                  countryCodes={application.organizationObj?.countryCodes}
-                />
-              </div>
-              <Input
-                id="username"
-                className="login-username-input min-w-0 flex-1"
-                autoFocus
-                autoComplete="tel"
-                placeholder={item.placeholder || i18next.t("general:Phone")}
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  clearError("username");
-                }}
-              />
-            </div>
-            {fieldError("countryCode")}
-            {fieldError("username")}
-          </div>
-        );
       }
       return (
         <div key={key} className="login-username space-y-2">
           <Label htmlFor="username">
-            {item.label || (isCodeMethod || loginMethod === "magicLink" ? getUsernameLabel(loginMethod) : i18next.t("signup:Username"))}
+            {item.label || (loginMethod === "magicLink" ? getUsernameLabel(loginMethod) : i18next.t("signup:Username"))}
           </Label>
           <Input
             id="username"
@@ -1582,17 +1144,9 @@ export default function LoginPage({type = "login", application: applicationProp,
           {fieldError("username")}
         </div>
       );
-    case "Verification code":
-      if (isPanelMethod || !isCodeMethod || codeSentTo === "") {
-        return null;
-      }
-      return renderCodeInput(item);
     case "Password":
-      if (isPanelMethod || loginMethod === "webAuthn" || loginMethod === "faceId" || loginMethod === "magicLink") {
+      if (isPanelMethod || loginMethod === "magicLink") {
         return null;
-      }
-      if (isCodeMethod) {
-        return hasCodeSigninItem || codeSentTo === "" ? null : renderCodeInput(item);
       }
       return (
         <div key={key} className="login-password space-y-2">
@@ -1612,7 +1166,7 @@ export default function LoginPage({type = "login", application: applicationProp,
         </div>
       );
     case "Forgot password?":
-      if (loginMethod === "magicLink" || (isCodeMethod && codeSentTo === "")) {
+      if (loginMethod === "magicLink") {
         return null;
       }
       // the item's default CSS pins this row at 320px, wider than some panels
@@ -1628,8 +1182,7 @@ export default function LoginPage({type = "login", application: applicationProp,
         </div>
       );
     case "Agreement":
-      // the agreement was accepted when the code was asked for
-      return isSigninAgreementShown(application) && !(isCodeMethod && codeSentTo !== "") ? (
+      return isSigninAgreementShown(application) ? (
         <AgreementCheckbox key={key} application={application} checked={agreed} onChange={setAgreed} />
       ) : null;
     case "Captcha":
@@ -1655,18 +1208,12 @@ export default function LoginPage({type = "login", application: applicationProp,
       }
       return (
         <div key={key} className="login-button-box space-y-3">
-          <Button type="submit" className="login-button w-full" loading={loading || (isCodeMethod && codeSender.sending)}>
-            {isCodeMethod && codeSentTo === ""
-              ? i18next.t("code:Get Code")
-              : loginMethod === "webAuthn"
-                ? i18next.t("login:Sign in with WebAuthn")
-                : loginMethod === "faceId"
-                  ? i18next.t("login:Sign in with Face ID")
-                  : loginMethod === "magicLink"
-                    ? i18next.t("login:Send sign-in link")
-                    : type === "device"
-                      ? i18next.t("login:Approve and sign in")
-                      : item.label || i18next.t("login:Sign In")}
+          <Button type="submit" className="login-button w-full" loading={loading}>
+            {loginMethod === "magicLink"
+              ? i18next.t("login:Send sign-in link")
+              : type === "device"
+                ? i18next.t("login:Approve and sign in")
+                : item.label || i18next.t("login:Sign In")}
           </Button>
           {type === "device" ? (
             <Button type="button" variant="outline" className="w-full" onClick={cancelDeviceLogin}>
@@ -1699,19 +1246,11 @@ export default function LoginPage({type = "login", application: applicationProp,
       }
       return (
         <div key={key} className="space-y-4">
-          {showForm ? <AuthDivider /> : null}
           <ProviderButtons
             application={application}
             method="signin"
             rule={Setting.getProvidersRule(application, item)}
             onBeforeClick={checkAgreement}
-            onProvider={(providerItem) => {
-              if (providerItem.provider?.name !== wechatCornerItem?.provider?.name) {
-                return false;
-              }
-              setWechatQrShown(true);
-              return true;
-            }}
           />
         </div>
       );
@@ -1722,15 +1261,12 @@ export default function LoginPage({type = "login", application: applicationProp,
 
   return (
     <AuthLayout
-      preview={preview === "theme" ? "theme" : !!preview}
+      preview={!!preview}
       application={application}
       hideLogo={!isVisible("Logo")}
-      hideLanguages={!isVisible("Languages") || forcedLanguage !== ""}
-      corner={wechatCornerItem ? <QrCornerSwitch showingQr={showWechatQr} onClick={() => setWechatQrShown(!showWechatQr)} /> : null}
+      hideTextBrand={federated}
     >
-      {showWechatQr ? <WeChatQrConnectPanel application={application} provider={wechatCornerItem.provider} /> : null}
-      {/* hidden rather than unmounted, so what the visitor typed is still there on the way back */}
-      <div className="space-y-6" hidden={showWechatQr}>
+      <div className="space-y-6">
         {/* each item styles itself; a "Text N" item holds HTML, not CSS */}
         {signinItems.map((item: any) =>
           Setting.isCustomFormItem(item) ? null : <CustomStyle key={`css-${item.name}`} css={item.customCss} />,
@@ -1772,10 +1308,55 @@ export default function LoginPage({type = "login", application: applicationProp,
           </div>
         ) : null}
 
-        {showForm ? (
+        {providersFirst ? (
+          <div className="space-y-6">
+            {signinItems.filter((item: any) => item.name === "Select organization").map(renderSigninItem)}
+            {federated ? (
+              <h2 className="login-sso-title text-center text-xl font-semibold tracking-tight">
+                {i18next.t("login:{name} Federated SSO").replace(
+                  "{name}",
+                  application.displayName || application.organizationObj?.displayName || "",
+                )}
+              </h2>
+            ) : null}
+            <Collapsible open={internalUserOpen} onOpenChange={setInternalUserOpen} className="login-internal-user">
+              {federated ? (
+                <ProviderButtons application={application} method="signin" rule="grid" onBeforeClick={checkAgreement}>
+                  <CollapsibleTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className={`h-11 w-full gap-2.5 px-3 ${internalUserOpen ? "bg-accent text-accent-foreground" : ""}`}
+                    >
+                      <UserRound className="!size-5" />
+                      {i18next.t("login:Internal user")}
+                      <ChevronDown className={`transition-transform ${internalUserOpen ? "rotate-180" : ""}`} />
+                    </Button>
+                  </CollapsibleTrigger>
+                </ProviderButtons>
+              ) : (
+                <div className="space-y-6">
+                  <ProviderButtons application={application} method="signin" rule="big" onBeforeClick={checkAgreement} />
+                  <AuthDivider />
+                  <CollapsibleTrigger asChild>
+                    <Button type="button" variant="ghost" className="w-full justify-between px-3">
+                      {i18next.t("login:Internal user")}
+                      <ChevronDown className={`h-4 w-4 transition-transform ${internalUserOpen ? "rotate-180" : ""}`} />
+                    </Button>
+                  </CollapsibleTrigger>
+                </div>
+              )}
+              <CollapsibleContent>
+                <form className={`space-y-4 ${federated ? "pt-6" : "pt-4"}`} onSubmit={submit}>
+                  {signinItems.filter((item: any) => !PAGE_LEVEL_SIGNIN_ITEMS.includes(item.name)).map(renderSigninItem)}
+                </form>
+              </CollapsibleContent>
+            </Collapsible>
+            {signinItems.filter((item: any) => item.name === "Agreement" || item.name === "Signup link").map(renderSigninItem)}
+          </div>
+        ) : showForm ? (
           <form className="space-y-4" onSubmit={submit}>
             {signinItems.map(renderSigninItem)}
-            {isCodeMethod ? codeSender.captchaModal : null}
           </form>
         ) : !Setting.hasAnySigninMethod(application) ? (
           <div className="space-y-4">
@@ -1803,13 +1384,6 @@ export default function LoginPage({type = "login", application: applicationProp,
           </div>
         )}
 
-        {wechatOnLoginPage ? (
-          <div className="space-y-4">
-            <AuthDivider />
-            <WeChatLoginPanel application={application} showHint />
-          </div>
-        ) : null}
-
         {deviceLoginOnLoginPage ? (
           <div className="space-y-4">
             <AuthDivider />
@@ -1817,35 +1391,7 @@ export default function LoginPage({type = "login", application: applicationProp,
           </div>
         ) : null}
 
-        {preview === "auto" || preview === "theme" ? null : <GoogleOneTap application={application} />}
-
-        {faceValues !== null ? (
-          hasFaceIdProvider ? (
-            <FaceRecognitionCommonModal
-              visible={true}
-              onOk={(faceIdImage) => {
-                doLogin({...faceValues, faceIdImage});
-                setFaceValues(null);
-              }}
-              onCancel={() => {
-                setFaceValues(null);
-                setLoading(false);
-              }}
-            />
-          ) : (
-            <FaceRecognitionModal
-              visible={true}
-              onOk={(faceId) => {
-                doLogin({...faceValues, faceId});
-                setFaceValues(null);
-              }}
-              onCancel={() => {
-                setFaceValues(null);
-                setLoading(false);
-              }}
-            />
-          )
-        ) : null}
+        {preview === "auto" ? null : <GoogleOneTap application={application} />}
 
         {captchaProvider && !Setting.isInlineCaptchaEnabled(application) ? (
           <CaptchaModal

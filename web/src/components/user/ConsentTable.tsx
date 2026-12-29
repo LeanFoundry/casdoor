@@ -7,6 +7,8 @@ import * as ConsentBackend from "@/backend/ConsentBackend";
 import * as Setting from "@/lib/setting";
 
 interface ConsentTableProps {
+  /** "owner/name" of the user who granted the consents */
+  userId: string;
   /** the user's `applicationScopes` */
   table: any[];
   onUpdateTable: () => void;
@@ -16,11 +18,11 @@ interface ConsentTableProps {
  * The OAuth consents a user has granted, ported from web/src/table/ConsentTable.js.
  * A scope tag revokes just that scope, the Delete button revokes the whole consent.
  */
-export function ConsentTable({table, onUpdateTable}: ConsentTableProps) {
+export function ConsentTable({userId, table, onUpdateTable}: ConsentTableProps) {
   const rows = table ?? [];
 
   const revoke = (record: any, scopeToDelete?: string) => {
-    return ConsentBackend.revokeConsent({
+    return ConsentBackend.revokeConsent(userId, {
       application: record.application,
       grantedScopes: scopeToDelete ? [scopeToDelete] : record.grantedScopes,
     })

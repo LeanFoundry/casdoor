@@ -1,10 +1,6 @@
 # Casdoor
 
-[Casdoor](https://casdoor.ai) is an open-source Identity and Access Management (IAM) / single sign-on platform with a web UI, supporting OAuth 2.0, OIDC, SAML, CAS, LDAP, SCIM, WebAuthn, TOTP and MFA. This is the official Helm chart, published with every Casdoor release.
-
-- Documentation: <https://casdoor.ai/docs/basic/try-with-helm>
-- Source: <https://github.com/casdoor/casdoor/tree/master/manifests/casdoor>
-- Demo: <https://door.casdoor.com>
+Helm chart of the [Lean Foundry fork](https://github.com/LeanFoundry/casdoor) of Casdoor, not the chart of the original project.
 
 ## Prerequisites
 
@@ -14,15 +10,7 @@
 ## Installation
 
 ```shell
-helm install casdoor oci://ghcr.io/casdoor/helm-charts/casdoor --version <version>
-```
-
-To install with a custom values file:
-
-```shell
-helm install casdoor oci://ghcr.io/casdoor/helm-charts/casdoor \
-  --version <version> \
-  -f my-values.yaml
+helm install casdoor oci://ghcr.io/leanfoundry/charts/casdoor -f my-values.yaml
 ```
 
 The chart does not expose Casdoor outside the cluster by default. Use `kubectl port-forward svc/<service-name> 8000:8000` to try it, or enable Ingress or the Gateway API below.
@@ -30,10 +18,8 @@ The chart does not expose Casdoor outside the cluster by default. Use `kubectl p
 ## Upgrading
 
 ```shell
-helm upgrade casdoor oci://ghcr.io/casdoor/helm-charts/casdoor --version <version>
+helm upgrade casdoor oci://ghcr.io/leanfoundry/charts/casdoor -f my-values.yaml
 ```
-
-Charts up to 4.15.0 were published as `oci://registry-1.docker.io/casbin/casdoor-helm-charts`, which still receives every release. Running the `helm upgrade` command above moves an existing release to this chart; resource names stay the same.
 
 ## Uninstalling
 
@@ -41,21 +27,22 @@ Charts up to 4.15.0 were published as `oci://registry-1.docker.io/casbin/casdoor
 helm uninstall casdoor
 ```
 
+The volume of the SQLite database stays. Delete the claim `casdoor-data` to remove it.
+
 ## Configuration
 
-Override any value from [values.yaml](https://github.com/casdoor/casdoor/blob/master/manifests/casdoor/values.yaml) using `--set` or a custom values file.
+Override any value from [values.yaml](values.yaml) using `--set` or a custom values file.
 
 ### Core parameters
 
 | Parameter | Description | Default |
 |---|---|---|
-| `replicaCount` | Number of Casdoor pods | `1` |
-| `image.repository` | Docker image repository | `casbin` |
+| `image.repository` | Docker image repository | `ghcr.io/leanfoundry` |
 | `image.name` | Docker image name | `casdoor` |
 | `image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `image.tag` | Image tag (defaults to chart appVersion) | `""` |
 | `config` | Casdoor `app.conf` content (Go template) | See values.yaml |
-| `configFromSecret` | Name of an existing Secret holding `app.conf` | `""` |
+| `configFromSecret` | Name of an existing Secret with the key `app.conf`, used instead of `config` | `""` |
 | `initAdminPassword.value` | Password of `built-in/admin` for a new database; use `existingSecret` in production | `""` |
 | `initAdminPassword.existingSecret` | Name of an existing Secret that holds the initial password | `""` |
 | `initAdminPassword.existingSecretKey` | Key of the initial password in `existingSecret` | `initAdminPassword` |
@@ -75,20 +62,22 @@ kubectl create secret generic casdoor-admin --from-literal=initAdminPassword='<a
 
 | Parameter | Description | Default |
 |---|---|---|
-| `database.driver` | Database driver: `mysql`, `postgres`, `cockroachdb`, `sqlite` | `sqlite` |
+| `database.driver` | Database driver: `postgres` or `sqlite` | `sqlite` |
 | `database.user` | Database username | `""` |
 | `database.password` | Database password | `""` |
 | `database.host` | Database host | `""` |
-| `database.port` | Database port (empty = driver default) | `""` |
+| `database.port` | Database port | `5432` |
 | `database.databaseName` | Database name | `casdoor` |
 | `database.sslMode` | SSL mode for the connection | `disable` |
 
-### LDAP
+The chart stores `app.conf`, with the password, in a Secret.
 
 | Parameter | Description | Default |
 |---|---|---|
-| `ldap.enabled` | Enable the built-in LDAP server | `false` |
-| `ldap.service.port` | LDAP service port | `389` |
+| `persistence.enabled` | Keep the SQLite database on a volume | `true` |
+| `persistence.existingClaim` | Existing claim to use | `""` |
+| `persistence.storageClass` | StorageClass (empty = cluster default) | `""` |
+| `persistence.size` | Volume size | `1Gi` |
 
 ### Declarative configuration (init data)
 
@@ -255,15 +244,13 @@ gatewayApi:
     enabled: true
 ```
 
-### Resources and scaling
+### Resources
+
+Casdoor runs as one pod, because sessions are files of that pod.
 
 | Parameter | Description | Default |
 |---|---|---|
 | `resources` | CPU/memory requests and limits | `{}` |
-| `autoscaling.enabled` | Enable HorizontalPodAutoscaler | `false` |
-| `autoscaling.minReplicas` | HPA minimum replicas | `1` |
-| `autoscaling.maxReplicas` | HPA maximum replicas | `100` |
-| `autoscaling.targetCPUUtilizationPercentage` | HPA CPU target | `80` |
 
 ### Scheduling
 

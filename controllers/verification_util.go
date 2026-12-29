@@ -23,6 +23,11 @@ import (
 	"github.com/casdoor/casdoor/util"
 )
 
+// getCaptchaService returns the verifier of a captcha provider, nil for an unknown type
+func getCaptchaService(provider *object.Provider, captchaType string) captcha.CaptchaProvider {
+	return captcha.GetCaptchaProvider(captchaType, provider.Endpoint, object.GetProviderHttpClient(provider))
+}
+
 // verifyAuthFormCaptcha verifies the captcha with the type of the application's provider, a
 // client-chosen type with a client-supplied secret would let any test secret key pass
 func verifyAuthFormCaptcha(captchaProvider *object.Provider, authForm *form.AuthForm) (bool, error) {
@@ -34,7 +39,11 @@ func verifyAuthFormCaptcha(captchaProvider *object.Provider, authForm *form.Auth
 	if captchaProvider.Type != "Default" {
 		clientSecret = captchaProvider.ClientSecret
 	}
-	return captcha.VerifyCaptchaByCaptchaType(captchaProvider.Type, captchaProvider.Endpoint, authForm.CaptchaToken, captchaProvider.ClientId, clientSecret, captchaProvider.ClientId2)
+	captchaService := getCaptchaService(captchaProvider, captchaProvider.Type)
+	if captchaService == nil {
+		return false, fmt.Errorf("invalid captcha provider: %s", captchaProvider.Type)
+	}
+	return captchaService.VerifyCaptcha(authForm.CaptchaToken, captchaProvider.ClientId, clientSecret, captchaProvider.ClientId2)
 }
 
 func (c *ApiController) checkOrgMasterVerificationCode(user *object.User, code string) (bool, error) {
@@ -62,7 +71,7 @@ func (c *ApiController) checkVerifyCodeOrOrgMasterCode(user *object.User, dest s
 	}
 
 	clientIp := util.GetClientIpFromRequest(c.Ctx.Request)
-	return object.CheckVerifyCodeOrMasterCodeWithLimitAndIp(user, organization.MasterVerificationCode, clientIp, dest, code, c.GetAcceptLanguage())
+	return object.CheckVerifyCodeOrMasterCodeWithLimitAndIp(user, organization.MasterVerificationCode, user.Owner, clientIp, dest, code, c.GetAcceptLanguage(), object.ForgetPurpose)
 }
 
 func (c *ApiController) verifyMfaPasscode(user *object.User, mfaUtil object.MfaInterface, passcode string) error {

@@ -1,0 +1,9 @@
+.git
+docs
+local
+logs
+tiny/dist
+tiny/k8s
+web-old
+web/build
+web/node_modules

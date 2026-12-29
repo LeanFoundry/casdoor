@@ -74,9 +74,6 @@ func GetUserMergeError(from *User, into *User, lang string) string {
 	if from.Email != "" && into.Email != "" && !strings.EqualFold(from.Email, into.Email) {
 		return i18n.Translate(lang, "check:Email already exists")
 	}
-	if from.Phone != "" && into.Phone != "" && (from.Phone != into.Phone || from.GetCountryCode("") != into.GetCountryCode("")) {
-		return i18n.Translate(lang, "check:Phone already exists")
-	}
 	for _, field := range userProviderFields {
 		fromValue := getUserStringField(from, field)
 		intoValue := getUserStringField(into, field)
@@ -125,7 +122,7 @@ func GetMergedUsers(user *User) []string {
 	return res
 }
 
-// MergeUser moves the third-party accounts, email, phone and balance of "from" into "into", fills the
+// MergeUser moves the third-party accounts, email and balance of "from" into "into", fills the
 // profile fields "into" leaves empty, lists "from" in the mergedUsers property of "into", then deletes "from"
 func MergeUser(from *User, into *User) error {
 	columns := []string{}
@@ -163,11 +160,6 @@ func MergeUser(from *User, into *User) error {
 		into.Email = from.Email
 		into.EmailVerified = from.EmailVerified
 		columns = append(columns, "email", "email_verified")
-	}
-	if into.Phone == "" && from.Phone != "" {
-		into.Phone = from.Phone
-		into.CountryCode = from.CountryCode
-		columns = append(columns, "phone", "country_code")
 	}
 	if into.IsDefaultAvatar && !from.IsDefaultAvatar && from.Avatar != "" {
 		into.Avatar = from.Avatar

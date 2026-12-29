@@ -208,9 +208,6 @@ func (c *ApiController) requireTokenPermission(token *object.Token, checkApplica
 // @Param   client_id     query    string  true        "OAuth client id"
 // @Param   client_secret     query    string  true        "OAuth client secret"
 // @Param   code     query    string  true        "OAuth code"
-// @Param   tag     query    string  false        "set to wechat_miniprogram for WeChat Mini Program login, code is then the wx.login code"
-// @Param   phone_code     query    string  false        "WeChat Mini Program only: code from the getPhoneNumber button, used to link or create the user by phone number"
-// @Param   phone_required     query    bool  false        "WeChat Mini Program only: return phone_required instead of creating a user without a phone number"
 // @Success 200 {object} object.TokenWrapper The Response object
 // @Success 400 {object} object.TokenError The Response object
 // @Success 401 {object} object.TokenError The Response object
@@ -221,7 +218,6 @@ func (c *ApiController) GetOAuthToken() {
 
 	clientId := c.Ctx.Input.Query("client_id")
 	clientSecret := c.Ctx.Input.Query("client_secret")
-	assertion := c.Ctx.Input.Query("assertion")
 	clientAssertion := c.Ctx.Input.Query("client_assertion")
 	clientAssertionType := c.Ctx.Input.Query("client_assertion_type")
 	grantType := c.Ctx.Input.Query("grant_type")
@@ -231,22 +227,10 @@ func (c *ApiController) GetOAuthToken() {
 	nonce := c.Ctx.Input.Query("nonce")
 	username := c.Ctx.Input.Query("username")
 	password := c.Ctx.Input.Query("password")
-	countryCode := c.Ctx.Input.Query("country_code")
-	tag := c.Ctx.Input.Query("tag")
-	avatar := c.Ctx.Input.Query("avatar")
-	phoneCode := c.Ctx.Input.Query("phone_code")
-	phoneRequired := c.Ctx.Input.Query("phone_required") == "true"
 	refreshToken := c.Ctx.Input.Query("refresh_token")
 	deviceCode := c.Ctx.Input.Query("device_code")
-	subjectToken := c.Ctx.Input.Query("subject_token")
-	subjectTokenType := c.Ctx.Input.Query("subject_token_type")
-	requestedTokenType := c.Ctx.Input.Query("requested_token_type")
-	audience := c.Ctx.Input.Query("audience")
 	resource := c.Ctx.Input.Query("resource")
-
-	if clientId == "" && clientSecret == "" {
-		clientId, clientSecret, _ = c.getClientBasicAuth()
-	}
+	redirectUri := c.Ctx.Input.Query("redirect_uri")
 
 	if len(c.Ctx.Input.RequestBody) != 0 && grantType != "urn:ietf:params:oauth:grant-type:device_code" {
 		// If clientId is empty, try to read data from RequestBody
@@ -286,47 +270,22 @@ func (c *ApiController) GetOAuthToken() {
 			if password == "" {
 				password = tokenRequest.Password
 			}
-			if countryCode == "" {
-				countryCode = tokenRequest.CountryCode
-			}
-			if tag == "" {
-				tag = tokenRequest.Tag
-			}
-			if avatar == "" {
-				avatar = tokenRequest.Avatar
-			}
-			if phoneCode == "" {
-				phoneCode = tokenRequest.PhoneCode
-			}
-			if !phoneRequired {
-				phoneRequired = tokenRequest.PhoneRequired
-			}
 			if refreshToken == "" {
 				refreshToken = tokenRequest.RefreshToken
-			}
-			if subjectToken == "" {
-				subjectToken = tokenRequest.SubjectToken
-			}
-			if subjectTokenType == "" {
-				subjectTokenType = tokenRequest.SubjectTokenType
-			}
-			if requestedTokenType == "" {
-				requestedTokenType = tokenRequest.RequestedTokenType
-			}
-			if audience == "" {
-				audience = tokenRequest.Audience
 			}
 			if resource == "" {
 				resource = tokenRequest.Resource
 			}
-			if assertion == "" {
-				assertion = tokenRequest.Assertion
+			if redirectUri == "" {
+				redirectUri = tokenRequest.RedirectUri
 			}
 		}
 	}
 
-	// Extract DPoP proof header (RFC 9449). Empty string when DPoP is not used.
-	dpopProof := c.Ctx.Request.Header.Get("DPoP")
+	clientId, clientSecret, ok := c.addClientBasicAuth(clientId, clientSecret)
+	if !ok {
+		return
+	}
 
 	host := c.Ctx.Request.Host
 	var pendingDeviceCode string
@@ -437,12 +396,12 @@ func (c *ApiController) GetOAuthToken() {
 		return
 	}
 
-	token, err := object.GetOAuthToken(grantType, clientId, clientSecret, code, verifier, scope, nonce, username, password, countryCode, host, refreshToken, tag, avatar, phoneCode, phoneRequired, c.GetAcceptLanguage(), subjectToken, subjectTokenType, requestedTokenType, assertion, clientAssertion, clientAssertionType, audience, resource, dpopProof, util.GetClientIpFromRequest(c.Ctx.Request))
+	token, err := object.GetOAuthToken(grantType, clientId, clientSecret, code, verifier, scope, nonce, username, password, host, refreshToken, c.GetAcceptLanguage(), clientAssertion, clientAssertionType, resource, util.GetClientIpFromRequest(c.Ctx.Request), redirectUri)
 	if err != nil {
 		if pendingDeviceCode != "" {
 			object.DeviceAuthMap.Store(pendingDeviceCode, pendingDeviceAuthCache)
 		}
-		c.ResponseError(err.Error())
+		c.responseTokenServerError(err)
 		return
 	}
 
@@ -506,10 +465,9 @@ func (c *ApiController) RefreshToken() {
 		return
 	}
 
-	dpopProof := c.Ctx.Request.Header.Get("DPoP")
-	refreshToken2, err := object.RefreshToken(application, grantType, refreshToken, scope, clientId, clientSecret, resource, host, dpopProof, "/api/login/oauth/refresh_token")
+	refreshToken2, err := object.RefreshToken(application, grantType, refreshToken, scope, clientId, clientSecret, resource, host)
 	if err != nil {
-		c.ResponseError(err.Error())
+		c.responseTokenServerError(err)
 		return
 	}
 
@@ -538,8 +496,9 @@ func (c *ApiController) RevokeToken() {
 	tokenTypeHint := c.Ctx.Input.Query("token_type_hint")
 	clientId := c.Ctx.Input.Query("client_id")
 	clientSecret := c.Ctx.Input.Query("client_secret")
-	if clientId == "" && clientSecret == "" {
-		clientId, clientSecret, _ = c.getClientBasicAuth()
+	clientId, clientSecret, ok := c.addClientBasicAuth(clientId, clientSecret)
+	if !ok {
+		return
 	}
 
 	if clientId == "" {
@@ -549,10 +508,10 @@ func (c *ApiController) RevokeToken() {
 
 	application, err := object.GetApplicationByClientId(clientId)
 	if err != nil {
-		c.ResponseTokenError(object.InvalidClient, err.Error())
+		c.responseTokenServerError(err)
 		return
 	}
-	if application == nil || (clientSecret != "" && application.ClientSecret != clientSecret) {
+	if application == nil || (clientSecret != "" && !application.IsClientSecretValid(clientSecret)) {
 		c.ResponseTokenError(object.InvalidClient, c.T("token:Invalid application or wrong clientSecret"))
 		return
 	}
@@ -564,7 +523,7 @@ func (c *ApiController) RevokeToken() {
 
 	tokenError, err := object.RevokeToken(application, clientSecret, tokenValue, tokenTypeHint)
 	if err != nil {
-		c.ResponseError(err.Error())
+		c.responseTokenServerError(err)
 		return
 	}
 	if tokenError != nil {
@@ -582,6 +541,15 @@ func (c *ApiController) ResponseTokenError(errorMsg string, errorDescription str
 		ErrorDescription: errorDescription,
 	}
 	c.SetTokenErrorHttpStatus()
+	c.ServeJSON()
+}
+
+func (c *ApiController) responseTokenServerError(err error) {
+	c.Data["json"] = &object.TokenError{
+		Error:            "server_error",
+		ErrorDescription: err.Error(),
+	}
+	c.Ctx.Output.SetStatus(http.StatusInternalServerError)
 	c.ServeJSON()
 }
 
@@ -619,19 +587,14 @@ func (c *ApiController) ValidateOAuth(ignoreValidSecret bool) (ok bool, applicat
 		return
 	}
 
-	if reqClientId == "" && reqClientSecret == "" {
-		clientId, clientSecret, ok = c.getClientBasicAuth()
-		if !ok {
-			clientId = c.Ctx.Input.Query("client_id")
-			clientSecret = c.Ctx.Input.Query("client_secret")
-			if clientId == "" || clientSecret == "" {
-				c.ResponseTokenError(object.InvalidRequest, "")
-				return
-			}
-		}
-	} else {
-		clientId = reqClientId
-		clientSecret = reqClientSecret
+	// ok stays false until the client is authenticated, the callers go on when it is true
+	clientId, clientSecret, isHeaderValid := c.addClientBasicAuth(reqClientId, reqClientSecret)
+	if !isHeaderValid {
+		return
+	}
+	if clientId == "" && clientSecret == "" {
+		c.ResponseTokenError(object.InvalidRequest, "")
+		return
 	}
 
 	application, err = object.GetApplicationByClientId(clientId)
@@ -640,7 +603,7 @@ func (c *ApiController) ValidateOAuth(ignoreValidSecret bool) (ok bool, applicat
 		return
 	}
 
-	if application == nil || (application.ClientSecret != clientSecret && !ignoreValidSecret) {
+	if application == nil || (!ignoreValidSecret && !application.IsClientSecretValid(clientSecret)) {
 		c.ResponseTokenError(object.InvalidClient, c.T("token:Invalid application or wrong clientSecret"))
 		return
 	}
@@ -714,7 +677,7 @@ func (c *ApiController) IntrospectToken() {
 			Jti:       jwtToken.ID,
 		}
 	} else {
-		jwtToken, err := object.ParseJwtTokenByApplication(tokenValue, application)
+		jwtToken, err := object.ParseProtocolClaimsByApplication(tokenValue, application)
 		if err != nil {
 			respondWithInactiveToken()
 			return
@@ -734,8 +697,8 @@ func (c *ApiController) IntrospectToken() {
 		if jwtToken.Scope != "" {
 			introspectionResponse.Scope = jwtToken.Scope
 		}
-		if jwtToken.Name != "" {
-			introspectionResponse.Username = jwtToken.Name
+		if name, ok := jwtToken.Name.(string); ok {
+			introspectionResponse.Username = name
 		}
 		if jwtToken.TokenType != "" {
 			introspectionResponse.TokenType = jwtToken.TokenType
@@ -779,14 +742,37 @@ func (c *ApiController) IntrospectToken() {
 		introspectionResponse.TokenType = token.TokenType
 		introspectionResponse.ClientId = application.ClientId
 
-		// Expose DPoP key binding in the introspection response (RFC 9449 §8).
-		if token.DPoPJkt != "" {
-			introspectionResponse.Cnf = &object.DPoPConfirmation{JKT: token.DPoPJkt}
-		}
 	}
 
 	c.Data["json"] = introspectionResponse
 	c.ServeJSON()
+}
+
+// addClientBasicAuth takes the credentials of the Basic header when the request has no client_secret. A header
+// naming another client than the client_id of the request is refused, any other one belongs to a proxy and is
+// ignored. It answers the error itself.
+func (c *ApiController) addClientBasicAuth(clientId string, clientSecret string) (string, string, bool) {
+	if clientSecret != "" {
+		return clientId, clientSecret, true
+	}
+
+	basicClientId, basicClientSecret, ok := c.getClientBasicAuth()
+	if !ok {
+		return clientId, clientSecret, true
+	}
+	if clientId != "" && clientId != basicClientId {
+		application, err := object.GetApplicationByClientId(basicClientId)
+		if err != nil {
+			c.responseTokenServerError(err)
+			return "", "", false
+		}
+		if application == nil {
+			return clientId, clientSecret, true
+		}
+		c.ResponseTokenError(object.InvalidClient, "client_id does not match the Authorization header")
+		return "", "", false
+	}
+	return basicClientId, basicClientSecret, true
 }
 
 // getClientBasicAuth reads client_secret_basic credentials. RFC 6749 2.3.1

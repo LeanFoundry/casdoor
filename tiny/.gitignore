@@ -1,0 +1,5 @@
+dist/
+k8s/secrets/
+postgres/.env
+postgres/data/
+postgres/secrets/

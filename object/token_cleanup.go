@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/casdoor/casdoor/util"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/robfig/cron/v3"
 )
 
@@ -50,6 +51,21 @@ func getOrgTokenRetentionIntervals() (map[string]int, error) {
 		intervals[organization.Name] = getTokenRetentionInterval(organization.TokenRetentionDays)
 	}
 	return intervals, nil
+}
+
+// getRefreshTokenExpireTime returns the zero time for a token without a readable refresh token
+func getRefreshTokenExpireTime(token *Token) time.Time {
+	claims := jwt.RegisteredClaims{}
+	_, _, err := jwt.NewParser().ParseUnverified(token.RefreshToken, &claims)
+	if err != nil || claims.ExpiresAt == nil {
+		return time.Time{}
+	}
+	return claims.ExpiresAt.Time
+}
+
+// hasNewerTokenRow tells whether a later usable row holds the same refresh token
+func hasNewerTokenRow(token *Token) (bool, error) {
+	return ormer.Engine.Where("refresh_token_hash = ? and expires_in > 0 and (created_time > ? or (created_time = ? and name > ?))", token.RefreshTokenHash, token.CreatedTime, token.CreatedTime, token.Name).Exist(&Token{})
 }
 
 func CleanupTokens() error {
@@ -108,6 +124,20 @@ func CleanupTokens() error {
 			}
 
 			expireTimeObj := util.String2Time(expireTime)
+			// the refresh needs one row of the refresh token, unless it was revoked
+			if refreshExpireTime := getRefreshTokenExpireTime(session); session.ExpiresIn > 0 && refreshExpireTime.After(expireTimeObj) {
+				// without rotation every refresh adds a row with the same refresh token
+				superseded := false
+				if currentTime.Sub(expireTimeObj).Seconds() > float64(retentionInterval) {
+					superseded, err = hasNewerTokenRow(session)
+					if err != nil {
+						return fmt.Errorf("failed to query tokens of a refresh token: %w", err)
+					}
+				}
+				if !superseded {
+					expireTimeObj = refreshExpireTime
+				}
+			}
 			tokenAfterExpiry := currentTime.Sub(expireTimeObj).Seconds()
 			if tokenAfterExpiry > float64(retentionInterval) {
 				expiredNames[session.Owner] = append(expiredNames[session.Owner], session.Name)

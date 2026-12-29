@@ -32,40 +32,27 @@ import (
 // @Success 200 {array} string The Response object
 // @router /get-sessions [get]
 func (c *ApiController) GetSessions() {
-	limit := c.Ctx.Input.Query("pageSize")
-	page := c.Ctx.Input.Query("p")
 	field := c.Ctx.Input.Query("field")
 	value := c.Ctx.Input.Query("value")
 	sortField := c.Ctx.Input.Query("sortField")
 	sortOrder := c.Ctx.Input.Query("sortOrder")
 	owner := c.Ctx.Input.Query("owner")
 
-	if limit == "" || page == "" {
-		sessions, err := object.GetSessions(owner)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		object.MaskSessionIds(sessions...)
-
-		c.ResponseOk(sessions)
-	} else {
-		limit := util.ParseInt(limit)
-		count, err := object.GetSessionCount(owner, field, value)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		paginator := pagination.NewPaginator(c.Ctx.Request, limit, count)
-		sessions, err := object.GetPaginationSessions(owner, paginator.Offset(), limit, field, value, sortField, sortOrder)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		object.MaskSessionIds(sessions...)
-
-		c.ResponseOk(sessions, paginator.Nums())
+	limit := getPageSize(c.Ctx.Input.Query("pageSize"), maxPageSize)
+	count, err := object.GetSessionCount(owner, field, value)
+	if err != nil {
+		c.ResponseError(err.Error())
+		return
 	}
+	paginator := pagination.NewPaginator(c.Ctx.Request, limit, count)
+	sessions, err := object.GetPaginationSessions(owner, paginator.Offset(), limit, field, value, sortField, sortOrder)
+	if err != nil {
+		c.ResponseError(err.Error())
+		return
+	}
+	object.MaskSessionIds(sessions...)
+
+	c.ResponseOk(sessions, paginator.Nums())
 }
 
 // GetSingleSession

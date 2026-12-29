@@ -1,350 +1,91 @@
-<div align="center">
-  <a href="https://casdoor.ai">
-    <img src="https://cdn.casbin.org/img/casdoor-logo_1185x256.png" alt="Casdoor" width="500">
-  </a>
+# Casdoor (Lean Foundry fork)
 
-  <h3>An open-source, self-hosted identity and access management platform</h3>
+> **This is a fork of [Casdoor](https://github.com/casdoor/casdoor), not the original project.**
+> It is based on Casdoor v4.27.1, and it is not affiliated with or supported by the Casdoor
+> project. For the original, go to [casdoor/casdoor](https://github.com/casdoor/casdoor).
 
-  <p>
-    Casdoor is a single sign-on (SSO) and authentication server with a web console.<br>
-    It speaks <strong>OAuth&nbsp;2.0</strong>, <strong>OIDC</strong>, <strong>SAML&nbsp;2.0</strong>, <strong>CAS</strong>, <strong>LDAP</strong>, <strong>SCIM&nbsp;2.0</strong>, <strong>WebAuthn</strong>, <strong>TOTP/MFA</strong> and <strong>MCP</strong>,<br>
-    and connects to Google Workspace, Microsoft Entra ID (Azure AD), GitHub and many other identity providers.
-  </p>
+A small single sign-on server for self-hosted apps. People sign in once, with a password or
+an account they already have such as Google, and your apps use that sign-in over OpenID
+Connect, OAuth 2.0 or SAML 2.0. It runs as one container, with SQLite or Postgres.
 
-  <p>
-    <a href="https://casdoor.ai"><strong>Website</strong></a> &middot;
-    <a href="https://casdoor.ai/docs/overview"><strong>Documentation</strong></a> &middot;
-    <a href="https://demo.casdoor.com"><strong>Live demo</strong></a> &middot;
-    <a href="https://www.casdoor.com/?utm_source=github&amp;utm_medium=readme&amp;utm_content=header"><strong>Casdoor Cloud</strong></a> &middot;
-    <a href="https://discord.gg/5rPsrAzK7S"><strong>Discord</strong></a>
-  </p>
+**[Manual](https://leanfoundry.github.io/casdoor/manual.html)**: install with Docker, add
+people, connect an app, set up Google sign-in.
 
-  <p>
-    <a href="https://github.com/casdoor/casdoor/releases/latest">
-      <img src="https://img.shields.io/github/v/release/casdoor/casdoor?style=flat-square&color=blue" alt="Release">
-    </a>
-    <a href="https://hub.docker.com/r/casbin/casdoor">
-      <img src="https://img.shields.io/docker/pulls/casbin/casdoor?style=flat-square&color=brightgreen" alt="Docker Pulls">
-    </a>
-    <a href="https://github.com/casdoor/casdoor/actions/workflows/build.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/casdoor/casdoor/build.yml?style=flat-square&label=build" alt="Build Status">
-    </a>
-    <a href="https://github.com/casdoor/casdoor/actions/workflows/golangci-lint.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/casdoor/casdoor/golangci-lint.yml?style=flat-square&label=golangci-lint&logo=go&logoColor=white" alt="golangci-lint">
-    </a>
-    <a href="https://www.bestpractices.dev/projects/15254">
-      <img src="https://img.shields.io/cii/level/15254?style=flat-square&label=OpenSSF%20Best%20Practices" alt="OpenSSF Best Practices">
-    </a>
-    <a href="https://discord.gg/5rPsrAzK7S">
-      <img src="https://img.shields.io/discord/1022748306096537660?style=flat-square&logo=discord&label=Discord&color=5865F2" alt="Discord">
-    </a>
-    <a href="https://github.com/casdoor/casdoor/blob/master/LICENSE">
-      <img src="https://img.shields.io/github/license/casdoor/casdoor?style=flat-square&color=orange" alt="License">
-    </a>
-  </p>
+## Install with Docker
 
-  <p>
-    <a href="https://trendshift.io/repositories/2442" target="_blank"><img src="https://trendshift.io/api/badge/repositories/2442" alt="casdoor%2Fcasdoor | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-  </p>
-</div>
-
-<div align="center">
-  <a href="https://door.casdoor.com">
-    <img src="https://cdn.casbin.org/img/casdoor-signin.png" alt="Casdoor sign-in page with password, code, WebAuthn and Face ID tabs and social login icons" width="900">
-  </a>
-  <p><sub>The sign-in page your users see: password, email/SMS code, WebAuthn and Face ID, plus every social provider you enable.</sub></p>
-</div>
-
-<table>
-  <tr>
-    <td width="33%" valign="top" align="center">
-      <a href="https://door.casdoor.com"><img src="https://cdn.casbin.org/img/casdoor-console.png" alt="Casdoor admin console dashboard with user, application and provider statistics"></a>
-      <sub><b>Admin console.</b> Users, tokens, organizations and providers at a glance.</sub>
-    </td>
-    <td width="33%" valign="top" align="center">
-      <a href="https://door.casdoor.com/applications"><img src="https://cdn.casbin.org/img/casdoor-applications.png" alt="Casdoor applications list showing several applications with their organizations and providers"></a>
-      <sub><b>Applications.</b> Every app that delegates login to Casdoor, across all organizations.</sub>
-    </td>
-    <td width="33%" valign="top" align="center">
-      <a href="https://door.casdoor.com/applications/admin/app-built-in"><img src="https://cdn.casbin.org/img/casdoor-application-providers.png" alt="Casdoor application settings, Providers tab, with per-provider signup, signin and unlink toggles"></a>
-      <sub><b>Application settings.</b> OAuth, SAML, providers and branding — no redeploy, no config file.</sub>
-    </td>
-  </tr>
-</table>
-
-## ❤️ Sponsors
-
-> [Want to appear here?](mailto:admin@casdoor.org)
-
-## 🚀 Try it in 30 seconds
-
-No database and no config file needed. This runs Casdoor on SQLite with sample data:
+You need a server with Docker, ports 80 and 443 open, and a domain name that points to it.
 
 ```bash
-docker run -p 8000:8000 casbin/casdoor-all-in-one
+mkdir casdoor && cd casdoor
+curl -fLO https://raw.githubusercontent.com/LeanFoundry/casdoor/main/examples/docker/compose.yaml
+echo CASDOOR_DOMAIN=idp.example.com > .env   # your domain
+echo ADMIN_PASSWORD=$(openssl rand -base64 18) >> .env
+docker compose up -d
 ```
 
-Open <http://localhost:8000> and sign in:
+Then open your domain and sign in as `admin` with the password in `.env`.
 
-| Field | Value |
-|-------|-------|
-| Organization | `built-in` |
-| Username | `admin` |
-| Password | `123` |
+## Install on Kubernetes
 
-> The sign-in form has separate **organization** and **username** fields. Docs sometimes write this pair as `built-in/admin` — that is the same thing, not a username containing a slash.
+The [manual](https://leanfoundry.github.io/casdoor/manual.html#helm) has the values and
+commands for an install with a domain and a generated password. The chart is
+`oci://ghcr.io/leanfoundry/charts/casdoor`. It keeps a SQLite database on a volume, or uses your Postgres. All values are in
+[manifests/casdoor](manifests/casdoor/README.md).
 
-Prefer not to install anything? Use the hosted demos:
+## What differs from Casdoor
 
-| Demo | URL | Notes |
-|------|-----|-------|
-| **Writable** | [demo.casdoor.com](https://demo.casdoor.com) | Full access, so you can click through everything. **All data resets about every 5 minutes.** |
-| **Read-only** | [door.casdoor.com](https://door.casdoor.com) | Stable global demo. **Every write operation fails by design.** |
+Added:
 
-Both accept the same `built-in` / `admin` / `123` credentials.
+- **Google and Entra ID accounts become local accounts.** `ana@gmail.com` signs in as
+  `ana@<your domain>`, created at the first sign-in. You choose which domains get in.
+- **A lighter setup**: one container, no other service needed.
+- Fixes from a review of the whole code, many of them about security.
+- An index that keeps the email lookup fast with many users on Postgres.
 
-Want it hosted for production instead? [Casdoor Cloud](https://www.casdoor.com/pricing?utm_source=github&utm_medium=readme&utm_content=try) runs a dedicated Casdoor instance and database for you, kept up to date by the Casdoor team. It is the same open-source Casdoor, so you can move between Cloud and self-hosting at any time. New accounts get $20 in free credit to try it, so you can [start a free trial](https://admin.casdoor.com/signup?from=%2Finstances%2Fnew%3Ftier%3Dbasic%26period%3DPostPaid) without talking to anyone.
+Removed:
 
-## 🤔 Why Casdoor
+- **Databases** other than Postgres and SQLite, and Redis sessions. Run one instance.
+- **Protocols**: CAS, SCIM, LDAP, RADIUS, Kerberos and the MCP server.
+- **Sign-in providers** other than Google, Microsoft Entra ID, OIDC and custom OAuth 2.0.
+- **Sign-in methods**: passkeys, Face ID, SMS codes, and links that carry a password or an
+  access token. Passwords, email codes, magic links and authenticator apps stay.
+- **Services**: email other than SMTP, file storage other than the local disk, and most captchas
+  (the built-in one, ALTCHA and Cloudflare Turnstile stay).
+- **Larger features**: payments and shop, syncers, webhooks, the reverse proxy, access reviews,
+  privileged accounts, agents, the AI assistant, and the paid-edition and cloud pages.
 
-Casdoor is a **complete identity provider**, not an authentication proxy and not a library you embed. It stores your users, issues the tokens, and gives you an admin console to manage all of it — so your applications can delegate login entirely and never handle a password themselves.
+Don't point this fork at the database of a running Casdoor without a backup.
 
-- **One server, many protocols.** The same user directory is reachable over OAuth 2.0, OIDC, SAML 2.0, CAS, LDAP and SCIM, so a modern SPA and a legacy CAS-only app can share one set of accounts.
-- **Everything is editable in the UI.** Organizations, applications, providers, sign-in methods, email and SMS templates, and login-page branding are configured in the web console instead of in files you have to redeploy.
-- **Policy-based authorization built in.** Access rules are expressed with [Casbin](https://casbin.apache.org/) — ACL, RBAC, ABAC and custom models — rather than a fixed permission scheme.
-- **Straightforward to self-host.** A single Go binary plus a database. No JVM, no operator, no cluster required.
+## Build
 
-If all you need is a login screen in front of an existing reverse proxy, a smaller tool may suit you better. Casdoor is for when you want to own the user directory itself.
-
-Coming from another product? See how Casdoor compares with [Keycloak](https://www.casdoor.com/compare/keycloak?utm_source=github&utm_medium=readme&utm_content=why), [Auth0](https://www.casdoor.com/compare/auth0?utm_source=github&utm_medium=readme&utm_content=why), [Okta](https://www.casdoor.com/compare/okta?utm_source=github&utm_medium=readme&utm_content=why) and [others](https://www.casdoor.com/compare?utm_source=github&utm_medium=readme&utm_content=why).
-
-## 📦 Installation
-
-Four supported paths, fastest first. All of them end up at <http://localhost:8000>.
-
-> Rather not run the server, database and upgrades yourself? [Casdoor Cloud](https://www.casdoor.com/pricing?utm_source=github&utm_medium=readme&utm_content=install) gives you a dedicated Casdoor instance in the region you choose, with flat monthly pricing and no per-user fees.
-
-### Docker — all-in-one (evaluation)
+The image needs only Docker:
 
 ```bash
-docker run -p 8000:8000 casbin/casdoor-all-in-one
+docker build -f tiny/Dockerfile -t casdoor .
 ```
 
-Bundles SQLite and demo data into a single container. Ideal for a first look, but **not intended for production**: the data lives inside the container and disappears with it.
-
-Guide: [Try with Docker](https://casdoor.ai/docs/basic/try-with-docker)
-
-### Docker Compose — Casdoor with MySQL
-
-[`docker-compose.yml`](docker-compose.yml) starts Casdoor next to a MySQL 8 container.
-
-> **Two things to know before running it:**
->
-> 1. Compose **builds the image from source** (Go backend plus React frontend). The first `docker compose up` takes several minutes, so it is not the quick-trial path — use the all-in-one image above for that.
-> 2. You have to point Casdoor at the bundled database first.
-
-Set the MySQL settings in [`conf/app.conf`](conf/app.conf) to match the `db` service:
-
-```ini
-driverName = mysql
-dataSourceName = root:123456@tcp(localhost:3306)/
-dbName = casdoor
-```
-
-Use `localhost` here even though MySQL runs in a separate container: the compose file sets `RUNNING_IN_DOCKER=true`, and Casdoor rewrites `localhost` to the Docker host address at startup (see [`conf/conf.go`](conf/conf.go)). Then start everything:
-
-```bash
-docker compose up
-```
-
-The compose entrypoint already passes `--createDatabase=true`, so the `casdoor` database is created for you.
-
-Guide: [Try with Docker](https://casdoor.ai/docs/basic/try-with-docker)
-
-### Kubernetes — Helm
-
-Requires Helm v3 and a running cluster:
-
-```bash
-helm install casdoor oci://ghcr.io/casdoor/helm-charts/casdoor
-```
-
-The chart does not expose Casdoor outside the cluster by default. To reach it, find the service and forward a port:
-
-```bash
-kubectl get svc
-```
-
-```bash
-kubectl port-forward svc/<service-name-from-above> 8000:8000
-```
-
-For a real deployment, configure an Ingress and an external database through the chart's values. [`k8s.yaml`](k8s.yaml) in this repo is a minimal plain-manifest example if you would rather not use Helm.
-
-Guide: [Try with Helm](https://casdoor.ai/docs/basic/try-with-helm) &middot; Chart on [Artifact Hub](https://artifacthub.io/packages/helm/casdoor/casdoor)
-
-### Configuration as code
-
-Organizations, applications, users, providers, roles and permissions can be kept in Git instead of being clicked together in the UI:
-
-- **Init data file**: Casdoor applies a JSON or YAML file at startup, and with `initDataMerge = true` and `initDataWatchInterval = 30` it applies every change to the file again without a restart, only touching the fields the file sets. The Helm chart exposes it as `initData` in its values ([chart README](manifests/casdoor/README.md#declarative-configuration-init-data)). Guide: [Data initialization](https://casdoor.ai/docs/deployment/data-initialization)
-- **Terraform**: the official [Terraform provider](https://registry.terraform.io/providers/casdoor/casdoor) manages the same objects through the API, with plan, import and drift detection.
-
-### From source — for development
-
-Use this if you intend to modify Casdoor. Prerequisites: **Go 1.26+** (see [`go.mod`](go.mod)), **Node.js 20 LTS**, **Yarn 1.x**, and a supported database (MySQL, PostgreSQL, SQLite, SQL Server and others).
-
-```bash
-git clone https://github.com/casdoor/casdoor.git
-cd casdoor
-```
-
-Set `driverName`, `dataSourceName` and `dbName` in [`conf/app.conf`](conf/app.conf). For MySQL, create the `casdoor` database first, or start the server with `--createDatabase=true`. Then build the frontend and run the server:
-
-```bash
-cd web && yarn install && yarn build && cd .. && go run main.go
-```
-
-While working on the frontend, run `yarn start` in [`web/`](web) instead of `yarn build` to get hot reload on port 7001, with `go run main.go` serving the API from a second terminal.
-
-Guide: [Server installation](https://casdoor.ai/docs/basic/server-installation)
-
-## 👉 After you sign in
-
-At this point you have a running identity provider with nothing connected to it yet. Next:
-
-1. **Change the `admin` password.** `123` is a demo credential and must not survive contact with production.
-2. **[Connect your first application](https://casdoor.ai/docs/how-to-connect/overview)** — create an Application in the console, copy its Client ID and Client Secret, and point your app's OAuth/OIDC client at Casdoor. For Grafana, GitLab, Nextcloud and other popular apps, open **Marketplace** in the console instead: one click creates the application, and the setup guide shows the app's settings with your values filled in.
-3. **[Add an identity provider](https://casdoor.ai/docs/provider/overview)** if you want Google, GitHub or Entra ID sign-in.
-4. **[Pick an SDK](https://casdoor.ai/docs/category/integrations)** for your language, or call the [Public API](https://casdoor.ai/docs/basic/public-api) directly.
-
-## ✨ Features
-
-**🔐 Authentication**
-
-- **OAuth 2.0 / OIDC** — full authorization server and OpenID Connect provider
-- **SAML 2.0** — enterprise SSO, as both IdP and SP
-- **CAS** — Central Authentication Service for legacy applications
-- **LDAP** — sync from a directory, or serve as one
-- **WebAuthn / passkeys** — passwordless sign-in
-- **TOTP / MFA** — multi-factor authentication, including email and SMS codes
-- **[Casdoor Authenticator](https://app.casdoor.ai)** — open-source TOTP app for Android and iOS that syncs your MFA accounts with Casdoor ([source](https://github.com/casdoor/casdoor-authenticator))
-- **Face ID** — biometric sign-in
-
-**🏢 Organizations and access control**
-
-- **Multi-tenancy** — independent organizations, each with its own users and branding
-- **RBAC and beyond** — roles, permissions and Casbin policy models
-- **SCIM 2.0** — automated user provisioning and de-provisioning
-- **Social login** — Google, GitHub, Entra ID (Azure AD) and many more
-- **Custom providers** — plug in your own identity, email, SMS, storage or payment backends
-- **Audit logs** — a record of sign-ins and administrative changes
-
-**🤖 AI and agents**
-
-- **MCP gateway** — expose Model Context Protocol servers and control access to them
-- **A2A** — agent-to-agent communication support
-
-**🛠️ Developer experience**
-
-- **REST API** — every console action is also an API call
-- **SDKs** — Go, Java, Python, Node.js, .NET, PHP, Rust and more
-- **Swagger UI** — [live API explorer](https://door.casdoor.com/swagger)
-- **Webhooks** — push user and sign-in events into your own systems
-- **Customizable UI** — theme the login page and console per organization
-
-**🧩 Marketplace**
-
-Install ready-made integrations from the **Marketplace** page of the console. Casdoor creates the objects with your values filled in, and uninstalling removes them or restores what was there before. Browse them at **[marketplace.casdoor.com](https://marketplace.casdoor.com)**; contributions go to [casdoor-integrations](https://github.com/casdoor/casdoor-integrations).
-
-- **App integrations** — single sign-on for Grafana, GitLab, Nextcloud, Vaultwarden, Argo CD, Immich, Open WebUI, Portainer, Gitea and Proxmox VE, with a step-by-step guide for the app's side
-- **Identity provider templates** — sign in to Casdoor with Keycloak, authentik, ZITADEL, Authelia or GitLab Self-Managed
-- **Sign-in themes** — login page designs you can preview on your own application before installing
-
-## 🧱 Technology stack
-
-Casdoor is a frontend–backend separated application:
-
-- **Backend** — Go with the [Beego](https://github.com/beego/beego) framework, exposing REST APIs ([repository root](https://github.com/casdoor/casdoor))
-- **Frontend** — React 18 with [shadcn/ui](https://ui.shadcn.com/) on Tailwind CSS, built with Vite ([`web/`](web)). The previous Ant Design console is kept for reference at [`web-old/`](web-old) and is no longer built or served.
-- **Database** — MySQL, PostgreSQL, SQLite, SQL Server and others through [XORM](https://xorm.io/)
-- **Cache** — Redis, optional; needed if you run more than one Casdoor replica
-
-## 📖 Documentation
-
-The full documentation lives at **[casdoor.ai/docs](https://casdoor.ai/docs/overview)**. Common starting points:
-
-| I want to… | Go to |
-|------------|-------|
-| Install Casdoor | [From source](https://casdoor.ai/docs/basic/server-installation) &middot; [Docker](https://casdoor.ai/docs/basic/try-with-docker) &middot; [Helm](https://casdoor.ai/docs/basic/try-with-helm) |
-| Connect my application | [How to connect to Casdoor](https://casdoor.ai/docs/how-to-connect/overview) |
-| Use the API | [Public API](https://casdoor.ai/docs/basic/public-api) &middot; [Swagger UI](https://door.casdoor.com/swagger) |
-| Choose an SDK | [Integrations](https://casdoor.ai/docs/category/integrations) |
-| Deploy to production | [Deployment](https://casdoor.ai/docs/category/deployment) |
-| Upgrade from v3 to v4 | [Upgrading from v3 to v4](https://casdoor.ai/docs/deployment/upgrade-v3-to-v4) |
-
-## 🔌 SDKs and integrations
-
-Official SDKs and framework integrations, by language:
-
-- **Go** — [casdoor-go-sdk](https://github.com/casdoor/casdoor-go-sdk)
-- **Java** — [casdoor-java-sdk](https://github.com/casdoor/casdoor-java-sdk) &middot; [Spring Boot starter](https://github.com/casdoor/casdoor-spring-boot-starter)
-- **Python** — [casdoor-python-sdk](https://github.com/casdoor/casdoor-python-sdk)
-- **Node.js** — [casdoor-nodejs-sdk](https://github.com/casdoor/casdoor-nodejs-sdk)
-- **JavaScript** — [casdoor-js-sdk](https://github.com/casdoor/casdoor-js-sdk) &middot; [React](https://github.com/casdoor/casdoor-react-sdk) &middot; [Vue](https://github.com/casdoor/casdoor-vue-sdk) &middot; [Angular](https://github.com/casdoor/casdoor-angular-sdk)
-- **.NET** — [casdoor-dotnet-sdk](https://github.com/casdoor-net/casdoor-dotnet-sdk)
-- **PHP** — [casdoor-php-sdk](https://github.com/casdoor/casdoor-php-sdk)
-- **Rust** — [casdoor-rust-sdk](https://github.com/casdoor/casdoor-rust-sdk)
-
-The complete list, including reverse proxies and third-party applications, is in the [Integrations](https://casdoor.ai/docs/category/integrations) documentation. Self-hosted apps with a one-click setup are on the [Casdoor Marketplace](https://marketplace.casdoor.com/apps/).
-
-## 🔒 Security
-
-**Please do not report security vulnerabilities in public GitHub issues.** Email <admin@casdoor.org> instead — [SECURITY.md](SECURITY.md) has the full policy and disclosure process.
-
-Before exposing a Casdoor instance to the internet:
-
-- Change the built-in `admin` password. Never ship the demo credential `123`.
-- Serve Casdoor over HTTPS only, and set `origin` in [`conf/app.conf`](conf/app.conf) to your public URL.
-- Review [`conf/app.conf`](conf/app.conf) for values inherited from the sample file, especially `dataSourceName` and any provider secrets.
-- Set `runmode = prod` and keep `showSql = false` in production.
-
-## 🤝 Community and support
-
-- **Discord** — [join the community](https://discord.gg/5rPsrAzK7S) for questions and help
-- **GitHub Discussions** — [ask and search here](https://github.com/casdoor/casdoor/discussions)
-- **GitHub Issues** — [bug reports and feature requests](https://github.com/casdoor/casdoor/issues)
-- **Commercial support** — [SLA-backed support, procurement docs and migration help](https://www.casdoor.com/enterprise?utm_source=github&utm_medium=readme&utm_content=support)
-- **Managed hosting** — [Casdoor Cloud](https://www.casdoor.com/?utm_source=github&utm_medium=readme&utm_content=support) runs and upgrades Casdoor for you
-
-## 🌍 Contributing
-
-Contributions are welcome. For anything larger than a small fix, **please open an issue first** so you can agree on the approach with the maintainers before writing code.
-
-Read the [contribution guidelines](https://casdoor.ai/docs/contributing/) before you start.
-
-**Translations.** User-facing strings in the web console go through [i18next](https://www.i18next.com/). When you add or change one under [`web/`](web), update the English catalog at [`web/src/locales/en/data.json`](web/src/locales/en/data.json). The other languages are translated on [Crowdin](https://crowdin.com/project/casdoor-site) and should not be edited by hand.
-
-## 🙌 Support Casdoor
-
-Casdoor is free and open source. If it saves you time, consider supporting its development on [Open Collective](https://opencollective.com/casdoor). Choosing [Casdoor Cloud](https://www.casdoor.com/?utm_source=github&utm_medium=readme&utm_content=sponsor) for hosting also funds the project directly.
-
-<a href="https://opencollective.com/casdoor#sponsor"><img src="https://opencollective.com/casdoor/tiers/sponsor.svg?avatarHeight=74" alt="Sponsors on Open Collective"></a>
-
-<a href="https://opencollective.com/casdoor#backer"><img src="https://opencollective.com/casdoor/tiers/backer.svg?avatarHeight=36" alt="Backers on Open Collective"></a>
-
-## 📄 License
-
-Casdoor is licensed under the [Apache License 2.0](LICENSE).
-
----
-
-<div align="center">
-
-If Casdoor is useful to you, a star helps other people find it.
-
-<a href="https://github.com/casdoor/casdoor/stargazers"><img src="https://img.shields.io/github/stars/casdoor/casdoor?style=social&logo=github&label=Star" alt="GitHub Stars"></a>
-
-<sub>© 2026 <a href="https://casdoor.ai">Casdoor</a> &middot; <a href="LICENSE">Apache License 2.0</a></sub>
-
-</div>
+For development you need Go 1.26 and Node.js 20: `go run .` starts the server on port 8000
+and `yarn start` in `web/` the console on port 7001. `web-old/` is the former console, kept
+for reference.
+
+`git log v4.27.1..main` lists the changes, once you have fetched the tag from the original
+repository.
+
+## Documentation
+
+| Page | For |
+|---|---|
+| [Manual](https://leanfoundry.github.io/casdoor/manual.html) | installing and using this fork |
+| [casdoor.ai/docs](https://casdoor.ai/docs) | the original's documentation; most of it applies, except for the removed parts |
+| `docs/deploy.html` | the setup on [tiny-k8s](tiny/k8s), a one-node Kubernetes with a shared Postgres |
+| `docs/postgres.html` | a minimal Postgres with PgBouncer from `tiny/postgres` |
+| `docs/resource-comparison.html` | memory, CPU and start time next to Zitadel |
+
+The pages in `docs/` are HTML; open them from a clone.
+
+## Credits and license
+
+Casdoor is made by [the Casdoor authors](https://github.com/casdoor/casdoor/graphs/contributors).
+The name and logo belong to that project. This fork is under the same
+[Apache License 2.0](LICENSE). Report problems with the fork
+[here](https://github.com/LeanFoundry/casdoor/issues), not to the Casdoor project.

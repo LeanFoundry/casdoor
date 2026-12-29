@@ -117,12 +117,14 @@ func resetVerifyCodeIpErrorTimes(remoteAddr, dest string) {
 
 // CheckVerifyCodeWithLimitAndIp enforces both per-user and per-IP attempt limits for verification codes.
 // It is intended for security-sensitive flows like password reset.
-func CheckVerifyCodeWithLimitAndIp(user *User, remoteAddr, dest, code, lang string) error {
-	_, err := CheckVerifyCodeOrMasterCodeWithLimitAndIp(user, "", remoteAddr, dest, code, lang)
+func CheckVerifyCodeWithLimitAndIp(user *User, organization, remoteAddr, dest, code, lang string, purposes ...string) error {
+	_, err := CheckVerifyCodeOrMasterCodeWithLimitAndIp(user, "", organization, remoteAddr, dest, code, lang, purposes...)
 	return err
 }
 
-func CheckVerifyCodeOrMasterCodeWithLimitAndIp(user *User, masterCode, remoteAddr, dest, code, lang string) (bool, error) {
+func CheckVerifyCodeOrMasterCodeWithLimitAndIp(user *User, masterCode, organization, remoteAddr, dest, code, lang string, purposes ...string) (bool, error) {
+	defer lockTries("code:" + dest)()
+
 	if err := checkVerifyCodeIpErrorTimes(remoteAddr, dest, lang); err != nil {
 		return false, err
 	}
@@ -138,7 +140,7 @@ func CheckVerifyCodeOrMasterCodeWithLimitAndIp(user *User, masterCode, remoteAdd
 		return true, nil
 	}
 
-	result, err := CheckVerificationCode(dest, code, lang)
+	result, err := CheckVerificationCode(organization, dest, code, lang, purposes...)
 	if err != nil {
 		return false, err
 	}

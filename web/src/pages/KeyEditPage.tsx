@@ -1,4 +1,6 @@
+import * as React from "react";
 import {useParams} from "react-router-dom";
+import {ExpireTimeInput} from "@/components/common/ExpireTimeInput";
 import {SimpleEditPage, type EditField} from "@/components/crud/SimpleEditPage";
 import {useAccount} from "@/hooks/use-account";
 import {useApplicationOptions, useOrganizationOptions, useUserNameOptions} from "@/hooks/use-options";
@@ -10,9 +12,11 @@ import * as Setting from "@/lib/setting";
 export default function KeyEditPage() {
   const {organizationName = "", keyName = ""} = useParams();
   const {account} = useAccount();
+  // the pickers offer the objects of the record's organization, not of the one in the URL
+  const [owner, setOwner] = React.useState(organizationName);
   const organizations = useOrganizationOptions();
-  const applications = useApplicationOptions(organizationName);
-  const users = useUserNameOptions(organizationName);
+  const applications = useApplicationOptions(owner);
+  const users = useUserNameOptions(owner);
 
   const fields: EditField[] = [
     {
@@ -22,7 +26,7 @@ export default function KeyEditPage() {
       options: () => organizations,
       disabled: () => !Setting.isAdminUser(account),
       // the key stores the organization twice, and the backend reads `organization`
-      onChange: (value, _ctx, updateFields) => updateFields({owner: value, organization: value}),
+      onChange: (value, _ctx, updateFields) => updateFields({owner: value, organization: value, application: "", user: ""}),
     },
     {type: "text", name: "name", labelKey: "general:Name", required: true},
     {type: "text", name: "displayName", labelKey: "general:Display name"},
@@ -48,7 +52,14 @@ export default function KeyEditPage() {
     },
     {type: "text", name: "accessKey", labelKey: "general:Access key", disabled: () => true},
     {type: "text", name: "accessSecret", labelKey: "cert:Access secret", disabled: () => true},
-    {type: "text", name: "expireTime", labelKey: "general:Expire time"},
+    {
+      type: "custom",
+      name: "expireTime",
+      labelKey: "general:Expire time",
+      render: (ctx, update) => (
+        <ExpireTimeInput value={ctx.record.expireTime} disabled={ctx.mode === "view"} onChange={(value) => update("expireTime", value)} />
+      ),
+    },
     {
       type: "select",
       name: "state",
@@ -59,6 +70,7 @@ export default function KeyEditPage() {
 
   return (
     <SimpleEditPage
+      onOwnerChange={setOwner}
       titleKey="key:Edit Key"
       backTo="/keys"
       deps={[organizationName, keyName]}

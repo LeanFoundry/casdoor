@@ -16,8 +16,8 @@ import {authConfig} from "@/auth/Auth";
 import * as Setting from "@/lib/setting";
 import {getDeviceId} from "@/lib/device";
 
-export function getAccount(query: any = "") {
-  return fetch(`${authConfig.serverUrl}/api/get-account${query}`, {
+export function getAccount() {
+  return fetch(`${authConfig.serverUrl}/api/get-account`, {
     method: "GET",
     credentials: "include",
     headers: {
@@ -72,10 +72,6 @@ export function getEmailAndPhone(organization, username) {
   }).then((res) => res.json());
 }
 
-export function casLoginParamsToQuery(casParams) {
-  return `?type=${casParams?.type}&id=${casParams?.id}&redirectUri=${casParams?.service}`;
-}
-
 export function oAuthParamsToQuery(oAuthParams) {
   // login
   if (oAuthParams === null || oAuthParams === undefined) {
@@ -92,20 +88,14 @@ export function oAuthParamsToQuery(oAuthParams) {
   const maxAgeQuery = oAuthParams.maxAge
     ? `&max_age=${encodeURIComponent(oAuthParams.maxAge)}`
     : "";
-  // the organization a URL client_id (client ID metadata document) is added to
-  const organizationQuery = oAuthParams.organization
-    ? `&organization=${encodeURIComponent(oAuthParams.organization)}`
-    : "";
 
   // code
-  return `?clientId=${encodeURIComponent(oAuthParams.clientId)}&responseType=${encodeURIComponent(oAuthParams.responseType)}&redirectUri=${encodeURIComponent(oAuthParams.redirectUri)}&type=${encodeURIComponent(oAuthParams.type)}&scope=${encodeURIComponent(oAuthParams.scope)}&state=${encodeURIComponent(oAuthParams.state)}&nonce=${encodeURIComponent(oAuthParams.nonce)}&code_challenge_method=${encodeURIComponent(oAuthParams.challengeMethod)}&code_challenge=${encodeURIComponent(oAuthParams.codeChallenge)}${resourceQuery}${promptQuery}${maxAgeQuery}${organizationQuery}`;
+  return `?clientId=${encodeURIComponent(oAuthParams.clientId)}&responseType=${encodeURIComponent(oAuthParams.responseType)}&redirectUri=${encodeURIComponent(oAuthParams.redirectUri)}&type=${encodeURIComponent(oAuthParams.type)}&scope=${encodeURIComponent(oAuthParams.scope)}&state=${encodeURIComponent(oAuthParams.state)}&nonce=${encodeURIComponent(oAuthParams.nonce)}&code_challenge_method=${encodeURIComponent(oAuthParams.challengeMethod)}&code_challenge=${encodeURIComponent(oAuthParams.codeChallenge)}${resourceQuery}${promptQuery}${maxAgeQuery}`;
 }
 
 export function getApplicationLogin(params) {
   let queryParams = "";
-  if (params?.type === "cas") {
-    queryParams = casLoginParamsToQuery(params);
-  } else if (params?.type === "device") {
+  if (params?.type === "device") {
     queryParams = `?userCode=${params.userCode}&type=device`;
   } else {
     queryParams = oAuthParamsToQuery(params);
@@ -172,19 +162,6 @@ export function login(values, oAuthParams) {
   }).then(res => res.json());
 }
 
-export function loginCas(values, params) {
-  return fetch(`${authConfig.serverUrl}/api/login?service=${params.service}`, {
-    method: "POST",
-    credentials: "include",
-    body: JSON.stringify(values),
-    headers: {
-      "Content-Type": "application/json",
-      "Accept-Language": Setting.getAcceptLanguage(),
-      "X-Casdoor-Device": getDeviceId(),
-    },
-  }).then(res => res.json());
-}
-
 export function logout() {
   return fetch(`${authConfig.serverUrl}/api/logout`, {
     method: "POST",
@@ -208,39 +185,7 @@ export function unlink(values) {
 }
 
 export function getSamlLogin(providerId, relayState) {
-  return fetch(`${authConfig.serverUrl}/api/get-saml-login?id=${providerId}&relayState=${relayState}`, {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      "Accept-Language": Setting.getAcceptLanguage(),
-    },
-  }).then(res => res.json());
-}
-
-export function loginWithSaml(values, param) {
-  return fetch(`${authConfig.serverUrl}/api/login${param}`, {
-    method: "POST",
-    credentials: "include",
-    body: JSON.stringify(values),
-    headers: {
-      "Content-Type": "application/json",
-      "Accept-Language": Setting.getAcceptLanguage(),
-    },
-  }).then(res => res.json());
-}
-
-export function getWechatMessageEvent(ticket) {
-  return fetch(`${Setting.ServerUrl}/api/get-webhook-event?ticket=${ticket}`, {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      "Accept-Language": Setting.getAcceptLanguage(),
-    },
-  }).then(res => res.json());
-}
-
-export function getWechatQRCode(providerId) {
-  return fetch(`${Setting.ServerUrl}/api/get-qrcode?id=${providerId}`, {
+  return fetch(`${authConfig.serverUrl}/api/get-saml-login?id=${providerId}&relayState=${encodeURIComponent(relayState)}`, {
     method: "GET",
     credentials: "include",
     headers: {
@@ -250,7 +195,7 @@ export function getWechatQRCode(providerId) {
 }
 
 export function getCaptchaStatus(values) {
-  return fetch(`${Setting.ServerUrl}/api/get-captcha-status?organization=${values["organization"]}&userId=${values["username"]}&application=${values["application"]}`, {
+  return fetch(`${Setting.ServerUrl}/api/get-captcha-status?organization=${encodeURIComponent(values["organization"])}&userId=${encodeURIComponent(values["username"])}&application=${encodeURIComponent(values["application"])}`, {
     method: "GET",
     credentials: "include",
     headers: {

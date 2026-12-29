@@ -34,7 +34,6 @@ export default function VerificationListPage() {
       normalize: (value) => (value.endsWith(": ") ? value.slice(0, -2) : value),
     }),
     textColumn({dataIndex: "receiver", title: i18next.t("verification:Receiver"), width: 180, searchable: true}),
-    textColumn({dataIndex: "code", title: i18next.t("login:Verification code"), width: 130, mono: true, searchable: true}),
     boolColumn({dataIndex: "isUsed", title: i18next.t("verification:Is used")}),
   ];
 

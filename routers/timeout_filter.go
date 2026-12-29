@@ -22,7 +22,6 @@ import (
 
 	"github.com/beego/beego/v2/server/web/context"
 	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/object"
 )
 
 var (
@@ -54,30 +53,50 @@ func timeoutLogout(ctx *context.Context, sessionId string, minutes int64) {
 	ctx.Input.CruSession.Set(stdcontext.Background(), "username", "")
 	ctx.Input.CruSession.Set(stdcontext.Background(), "accessToken", "")
 	ctx.Input.CruSession.Delete(stdcontext.Background(), "SessionData")
+	ctx.Input.CruSession.Delete(stdcontext.Background(), "authTime")
 	responseError(ctx, fmt.Sprintf(T(ctx, "auth:Timeout for inactivity of %d minutes"), minutes))
 }
 
+// isSessionInactive is for the automatic sign-in, which runs before TimeoutFilter. A session without any remembered
+// request was last used when it signed in
+func isSessionInactive(ctx *context.Context) bool {
+	if inactiveTimeoutMinutes <= 0 {
+		return false
+	}
+
+	authTime, _ := ctx.Input.Session("authTime").(int64)
+	lastActiveTime := time.Unix(authTime, 0)
+	if preRequestTime, has := requestTimeMap.Load(ctx.Input.CruSession.SessionID(stdcontext.Background())); has {
+		lastActiveTime = preRequestTime.(time.Time)
+	}
+	return time.Since(lastActiveTime) > time.Minute*time.Duration(inactiveTimeoutMinutes)
+}
+
 func TimeoutFilter(ctx *context.Context) {
-	owner, name := getSubject(ctx)
-	if owner == "anonymous" || name == "anonymous" {
+	minutes := inactiveTimeoutMinutes
+	// a request that brings its own credential gets a new session ID each time, there is nothing to remember
+	if credentialUser, _ := ctx.Input.GetData(requestCredentialUserKey).(string); minutes <= 0 || credentialUser != "" {
 		return
 	}
 
-	// the organization's security policy overrides the global setting
-	minutes := inactiveTimeoutMinutes
-	if policy := object.GetCachedSecurityPolicy(owner); policy != nil && policy.InactiveTimeoutMinutes > 0 {
-		minutes = int64(policy.InactiveTimeoutMinutes)
+	owner, name := getSubject(ctx)
+	if owner == "anonymous" || name == "anonymous" {
+		return
 	}
 
 	sessionId := ctx.Input.CruSession.SessionID(stdcontext.Background())
 	currentTime := time.Now()
 	preRequestTime, has := requestTimeMap.Load(sessionId)
 	requestTimeMap.Store(sessionId, currentTime)
-	if has {
-		// for the per-application timeout checked when the session signs in to an application
-		ctx.Input.SetData("previousRequestTime", preRequestTime)
+	if !has {
+		// nothing is remembered after /api/login or a restart, the session was last surely used when it signed in
+		authTime, ok := ctx.Input.Session("authTime").(int64)
+		if !ok {
+			return
+		}
+		preRequestTime = time.Unix(authTime, 0)
 	}
-	if minutes > 0 && has && preRequestTime.(time.Time).Add(time.Minute*time.Duration(minutes)).Before(currentTime) {
+	if preRequestTime.(time.Time).Add(time.Minute * time.Duration(minutes)).Before(currentTime) {
 		timeoutLogout(ctx, sessionId, minutes)
 	}
 }

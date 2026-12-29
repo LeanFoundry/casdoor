@@ -55,17 +55,16 @@ export function ThemeEditor({
   /** what the object inherits from when it does not override: the global theme, or its organization's */
   followLabelKey?: string;
 }) {
-  const themeDefault = Conf.getThemeDefault();
-  const current: ThemeData = themeData ?? {...themeDefault, isEnabled: false};
+  const current: ThemeData = themeData ?? {...Conf.ThemeDefault, isEnabled: false};
   const update = (patch: Partial<ThemeData>) => onChange({...current, ...patch});
 
-  const themeType = current.themeType ?? themeDefault.themeType;
-  const colorPrimary = current.colorPrimary ?? themeDefault.colorPrimary;
-  const borderRadius = current.borderRadius ?? themeDefault.borderRadius;
+  const themeType = current.themeType ?? Conf.ThemeDefault.themeType;
+  const colorPrimary = current.colorPrimary ?? Conf.ThemeDefault.colorPrimary;
+  const borderRadius = current.borderRadius ?? Conf.ThemeDefault.borderRadius;
 
   const selectTheme = (value: string) =>
     // a theme carries its own primary colour and radius, so re-apply the preset
-    update({...themeDefault, ...current, themeType: value, ...THEMES_INFO[value]});
+    update({...Conf.ThemeDefault, ...current, themeType: value, ...THEMES_INFO[value]});
 
   return (
     <div className="space-y-1 rounded-lg border p-4">

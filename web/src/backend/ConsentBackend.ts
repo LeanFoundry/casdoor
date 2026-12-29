@@ -39,8 +39,8 @@ export function grantConsent(consent, oAuthParams) {
   }).then(res => res.json());
 }
 
-export function revokeConsent(consent) {
-  return fetch(`${Setting.ServerUrl}/api/revoke-consent`, {
+export function revokeConsent(userId, consent) {
+  return fetch(`${Setting.ServerUrl}/api/revoke-consent?id=${encodeURIComponent(userId)}`, {
     method: "POST",
     credentials: "include",
     body: JSON.stringify(consent),

@@ -74,11 +74,20 @@
     return query;
   }
 
-  // Keep in sync with consumeLinkNonce() in src/auth/Util.ts
-  function consumeLinkNonce(nonce) {
-    var expected = sessionStorage.getItem("casdoor_link_nonce");
-    sessionStorage.removeItem("casdoor_link_nonce");
-    return !!nonce && nonce === expected;
+  // Keep in sync with consumeAuthNonce() in src/auth/Util.ts: only the browser that started
+  // the sign-in or link holds its nonce, so a callback URL made by someone else is refused.
+  function consumeAuthNonce(nonce) {
+    if (!nonce || !/^[0-9a-f]{32}$/.test(nonce)) {
+      return false;
+    }
+    try {
+      var key = "casdoor_auth_nonce_" + nonce;
+      var issued = localStorage.getItem(key);
+      localStorage.removeItem(key);
+      return issued !== null && Date.now() - Number(issued) < 30 * 60 * 1000;
+    } catch (e) {
+      return false;
+    }
   }
 
   function getParameterIgnoreCase(params, key) {
@@ -106,6 +115,9 @@
   function getResponseType(innerParams) {
     var method = innerParams.get("method");
     if (method === "signup" || method === "signin") {
+      if (innerParams.get("userCode")) {
+        return "device";
+      }
       var realRedirectUri = innerParams.get("redirect_uri");
       if (realRedirectUri === null) {
         var samlRequest = getParameterIgnoreCase(innerParams, "SAMLRequest");
@@ -382,8 +394,12 @@
     var samlRequest = getParameterIgnoreCase(innerParams, "SAMLRequest");
     var code = extractCallbackCode(params);
     var responseType = getResponseType(innerParams);
-    if (responseType === "link" && !consumeLinkNonce(innerParams.get("linkNonce"))) {
-      setStatus("Unauthorized", true);
+    if (responseType === "unknown") {
+      goToReactFallback();
+      return;
+    }
+    if (!consumeAuthNonce(innerParams.get("authNonce"))) {
+      setStatus("This sign-in was not started in this browser. Start it again from the sign-in page.", true);
       return;
     }
 
@@ -396,9 +412,11 @@
       code: code,
       samlRequest: samlRequest,
       state: applicationName,
+      callbackState: params.get("state"),
       invitationCode: innerParams.get("invitationCode") || "",
       redirectUri: redirectUri,
       method: method,
+      userCode: innerParams.get("userCode") || "",
       codeVerifier: codeVerifier
     };
 
@@ -427,7 +445,7 @@
       }
 
       if (casService === "") {
-        setStatus("Logged in successfully. Now you can visit apps protected by Casdoor.", false);
+        setStatus("Logged in successfully.", false);
         return;
       }
 
@@ -476,6 +494,12 @@
 
     var responseTypes = responseType.split(" ");
 
+    // approving a device signs nobody in here, so there is no page to go on to
+    if (responseType === "device") {
+      setStatus("Logged in successfully.", false);
+      return;
+    }
+
     if (responseType === "login") {
       window.location.replace(getFromLink());
       return;
@@ -492,7 +516,11 @@
     }
 
     if (responseType === "link") {
+      // only a path on this site, like setFromLink() in src/lib/setting.tsx; browsers drop tabs and newlines from URLs
       var from = innerParams.get("from") || "/";
+      if (!/^\/(?![/\\])[^\t\r\n]*$/.test(from)) {
+        from = "/";
+      }
       var oauth = innerParams.get("oauth");
       if (oauth) {
         from += "?oauth=" + oauth;
@@ -509,7 +537,7 @@
         });
       } else if (res.data2) {
         var samlRedirectUri = res.data2.redirectUrl;
-        window.location.replace(samlRedirectUri + (samlRedirectUri.indexOf("?") !== -1 ? "&" : "?") + "SAMLResponse=" + encodeURIComponent(res.data) + "&RelayState=" + oAuthParams.relayState);
+        window.location.replace(samlRedirectUri + (samlRedirectUri.indexOf("?") !== -1 ? "&" : "?") + "SAMLResponse=" + encodeURIComponent(res.data) + "&RelayState=" + encodeURIComponent(oAuthParams.relayState));
       } else {
         setStatus("Unsupported SAML callback response.", true);
       }

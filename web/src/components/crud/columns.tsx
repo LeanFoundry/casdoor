@@ -259,42 +259,6 @@ export function textColumn<T>(options: {
   };
 }
 
-/**
- * A cell holding a URL: shortened, and opening in a new tab. The antd tables cut
- * these to 40-ish characters because a webhook or agent URL is far longer than
- * its column.
- */
-export function urlColumn<T>(options: {
-  dataIndex: string;
-  title: React.ReactNode;
-  width?: number | string;
-  searchable?: boolean;
-  /** what to open; defaults to the cell value */
-  href?: (value: string, record: T) => string;
-  /** characters to keep, as `Setting.getShortText` counts them */
-  max?: number;
-}): ColumnDef<T> {
-  const {dataIndex, title, width, searchable = true, href, max} = options;
-  return {
-    dataIndex,
-    title,
-    width,
-    sortable: true,
-    searchable,
-    render: (value: string, record: T) =>
-      value ? (
-        <a
-          href={href ? href(value, record) : value}
-          target="_blank"
-          rel="noreferrer"
-          className="underline-offset-4 hover:underline"
-        >
-          {max === undefined ? Setting.getShortText(value) : Setting.getShortText(value, max)}
-        </a>
-      ) : null,
-  };
-}
-
 /** turns a plain list of stored values into a filter menu that shows them as-is */
 export function valueFilters(values: string[]): ColumnFilterOption[] {
   return values.map((value) => ({value, label: value}));

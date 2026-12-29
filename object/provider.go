@@ -22,12 +22,8 @@ import (
 	"strings"
 
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/action"
 	"github.com/casdoor/casdoor/i18n"
 	"github.com/casdoor/casdoor/idp"
-	"github.com/casdoor/casdoor/idv"
-	"github.com/casdoor/casdoor/log"
-	"github.com/casdoor/casdoor/pp"
 	"github.com/casdoor/casdoor/util"
 	"github.com/xorm-io/core"
 )
@@ -112,18 +108,11 @@ func GetMaskedProvider(provider *Provider, isMaskEnabled bool) *Provider {
 
 	provider.HttpHeaders = getMaskedHttpHeaders(provider.HttpHeaders)
 
-	if isProviderContentSecret(provider) && provider.Content != "" {
-		provider.Content = "***"
-	}
 	if isProviderMetadataSecret(provider) && provider.Metadata != "" {
 		provider.Metadata = "***"
 	}
 
 	return provider
-}
-
-func isProviderContentSecret(provider *Provider) bool {
-	return provider.Type == "WeChat"
 }
 
 func isProviderMetadataSecret(provider *Provider) bool {
@@ -269,16 +258,6 @@ func GetProvider(id string) (*Provider, error) {
 	return getProvider(owner, name)
 }
 
-func GetWechatMiniProgramProvider(application *Application) *Provider {
-	providers := application.Providers
-	for _, provider := range providers {
-		if provider.Provider.Type == "WeChatMiniProgram" {
-			return provider.Provider
-		}
-	}
-	return nil
-}
-
 func UpdateProvider(id string, provider *Provider) (bool, error) {
 	owner, name, err := util.GetOwnerAndNameFromIdWithError(id)
 	if err != nil {
@@ -300,23 +279,19 @@ func UpdateProvider(id string, provider *Provider) (bool, error) {
 		}
 	}
 
+	if provider.Type == "AzureAD" {
+		provider.Domain = strings.TrimSpace(provider.Domain)
+		if err := idp.CheckAzureAdTenant(provider.Domain); err != nil {
+			return false, err
+		}
+	}
+
 	if provider.Type == ProviderTypeLocalFileSystem {
 		for _, component := range strings.Split(provider.PathPrefix, "/") {
 			if component == ".." {
 				return false, fmt.Errorf("the pathPrefix: %s is not allowed", provider.PathPrefix)
 			}
 		}
-	}
-
-	if err := fillOpenClawProviderDefaults(provider); err != nil {
-		return false, err
-	}
-
-	if err := validateAuditProvider(provider); err != nil {
-		return false, err
-	}
-	if err := CheckProviderEdition(provider); err != nil {
-		return false, err
 	}
 
 	if name != provider.Name {
@@ -326,15 +301,12 @@ func UpdateProvider(id string, provider *Provider) (bool, error) {
 		}
 	}
 
-	session := ormer.Engine.ID(core.PK{owner, name}).AllCols()
+	session := ormer.Engine.ID(core.PK{owner, provider.Name}).AllCols()
 	if provider.ClientSecret == "***" {
 		session = session.Omit("client_secret")
 	}
 	if provider.ClientSecret2 == "***" {
 		session = session.Omit("client_secret2")
-	}
-	if provider.Content == "***" && isProviderContentSecret(provider) {
-		session = session.Omit("content")
 	}
 	if provider.Metadata == "***" && isProviderMetadataSecret(provider) {
 		session = session.Omit("metadata")
@@ -348,11 +320,6 @@ func UpdateProvider(id string, provider *Provider) (bool, error) {
 	affected, err := session.Update(provider)
 	if err != nil {
 		return false, err
-	}
-
-	if affected != 0 {
-		refreshLogProviderRuntime(util.GetId(owner, name), provider)
-		stopAuditProvider(util.GetId(owner, name))
 	}
 
 	return affected != 0, nil
@@ -371,6 +338,13 @@ func AddProvider(provider *Provider) (bool, error) {
 		}
 	}
 
+	if provider.Type == "AzureAD" {
+		provider.Domain = strings.TrimSpace(provider.Domain)
+		if err := idp.CheckAzureAdTenant(provider.Domain); err != nil {
+			return false, err
+		}
+	}
+
 	if provider.Type == ProviderTypeLocalFileSystem {
 		for _, component := range strings.Split(provider.PathPrefix, "/") {
 			if component == ".." {
@@ -379,24 +353,9 @@ func AddProvider(provider *Provider) (bool, error) {
 		}
 	}
 
-	if err := fillOpenClawProviderDefaults(provider); err != nil {
-		return false, err
-	}
-
-	if err := validateAuditProvider(provider); err != nil {
-		return false, err
-	}
-	if err := CheckProviderEdition(provider); err != nil {
-		return false, err
-	}
-
 	affected, err := ormer.Engine.Insert(provider)
 	if err != nil {
 		return false, err
-	}
-
-	if affected != 0 {
-		refreshLogProviderRuntime("", provider)
 	}
 
 	return affected != 0, nil
@@ -408,139 +367,7 @@ func DeleteProvider(provider *Provider) (bool, error) {
 		return false, err
 	}
 
-	if affected != 0 {
-		stopLogProviderRuntime(provider.GetId())
-		stopAuditProvider(provider.GetId())
-	}
-
 	return affected != 0, nil
-}
-
-// ProviderTypePlugin is a provider whose code is an action installed from the Marketplace, named by SubType
-const ProviderTypePlugin = "Plugin"
-
-func (p *Provider) getActionConfig() *action.Config {
-	return &action.Config{
-		ClientId:      p.ClientId,
-		ClientSecret:  p.ClientSecret,
-		ClientId2:     p.ClientId2,
-		ClientSecret2: p.ClientSecret2,
-		Host:          p.Host,
-		Metadata:      p.Metadata,
-		SignName:      p.SignName,
-		TemplateCode:  p.TemplateCode,
-	}
-}
-
-func GetPaymentProvider(p *Provider) (pp.PaymentProvider, error) {
-	cert := &Cert{}
-	if p.Cert != "" {
-		var err error
-		cert, err = GetCertEx(util.GetId(p.Owner, p.Cert))
-		if err != nil {
-			return nil, err
-		}
-
-		if cert == nil {
-			return nil, fmt.Errorf("the cert: %s does not exist", p.Cert)
-		}
-	}
-	typ := p.Type
-	if typ == "Dummy" {
-		pp, err := pp.NewDummyPaymentProvider()
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "Alipay" {
-		if p.Metadata != "" {
-			// alipay provider store rootCert's name in metadata
-			rootCert, err := GetCertEx(util.GetId(p.Owner, p.Metadata))
-			if err != nil {
-				return nil, err
-			}
-			if rootCert == nil {
-				return nil, fmt.Errorf("the cert: %s does not exist", p.Metadata)
-			}
-			pp, err := pp.NewAlipayPaymentProvider(p.ClientId, cert.Certificate, cert.PrivateKey, rootCert.Certificate, rootCert.PrivateKey)
-			if err != nil {
-				return nil, err
-			}
-			return pp, nil
-		} else {
-			return nil, fmt.Errorf("the metadata of alipay provider is empty")
-		}
-	} else if typ == "GC" {
-		return pp.NewGcPaymentProvider(p.ClientId, p.ClientSecret, p.Host), nil
-	} else if typ == "WeChat Pay" {
-		pp, err := pp.NewWechatPaymentProvider(p.ClientId, p.ClientSecret, p.ClientId2, cert.Certificate, cert.PrivateKey, p.ClientSecret2, p.Content)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "PayPal" {
-		pp, err := pp.NewPaypalPaymentProvider(p.ClientId, p.ClientSecret)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "Stripe" {
-		pp, err := pp.NewStripePaymentProvider(p.ClientId, p.ClientSecret)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "AirWallex" {
-		pp, err := pp.NewAirwallexPaymentProvider(p.ClientId, p.ClientSecret)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "Balance" {
-		pp, err := pp.NewBalancePaymentProvider()
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "Polar" {
-		pp, err := pp.NewPolarPaymentProvider(p.ClientSecret, p.Host)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "Paddle" {
-		pp, err := pp.NewPaddlePaymentProvider(p.ClientSecret)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "FastSpring" {
-		pp, err := pp.NewFastSpringPaymentProvider(p.ClientId, p.ClientSecret, p.Host)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "Lemon Squeezy" {
-		pp, err := pp.NewLemonSqueezyPaymentProvider(p.ClientId, p.ClientSecret)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == "Adyen" {
-		pp, err := pp.NewAdyenPaymentProvider(p.ClientSecret, p.ClientId2)
-		if err != nil {
-			return nil, err
-		}
-		return pp, nil
-	} else if typ == ProviderTypePlugin {
-		module, hosts, err := getActionModule(p.Owner, p.SubType)
-		if err != nil {
-			return nil, err
-		}
-		return action.NewPaymentProvider(p.SubType, module, hosts, p.getActionConfig()), nil
-	} else {
-		return nil, fmt.Errorf("the payment provider type: %s is not supported", p.Type)
-	}
 }
 
 func (p *Provider) GetId() string {
@@ -585,88 +412,6 @@ func GetCaptchaProviderByApplication(applicationId, isCurrentProvider, lang stri
 	return GetCaptchaProviderByOwnerName(util.GetId(providerItem.Provider.Owner, providerItem.Provider.Name), lang)
 }
 
-func GetFaceIdProviderByOwnerName(applicationId, lang string) (*Provider, error) {
-	owner, name, err := util.GetOwnerAndNameFromIdWithError(applicationId)
-	if err != nil {
-		return nil, err
-	}
-	provider := Provider{Owner: owner, Name: name, Category: "Face ID"}
-	existed, err := ormer.Engine.Get(&provider)
-	if err != nil {
-		return nil, err
-	}
-
-	if !existed {
-		return nil, fmt.Errorf(i18n.Translate(lang, "provider:the provider: %s does not exist"), applicationId)
-	}
-
-	return &provider, nil
-}
-
-func GetFaceIdProviderByApplication(applicationId, isCurrentProvider, lang string) (*Provider, error) {
-	if isCurrentProvider == "true" {
-		return GetFaceIdProviderByOwnerName(applicationId, lang)
-	}
-	application, err := GetApplication(applicationId)
-	if err != nil {
-		return nil, err
-	}
-
-	if application == nil || len(application.Providers) == 0 {
-		return nil, errors.New(i18n.Translate(lang, "provider:Invalid application id"))
-	}
-	for _, provider := range application.Providers {
-		if provider.Provider == nil {
-			continue
-		}
-		if provider.Provider.Category == "Face ID" {
-			return GetFaceIdProviderByOwnerName(util.GetId(provider.Provider.Owner, provider.Provider.Name), lang)
-		}
-	}
-	return nil, nil
-}
-
-func GetIdvProviderByOwnerName(applicationId, lang string) (*Provider, error) {
-	owner, name, err := util.GetOwnerAndNameFromIdWithError(applicationId)
-	if err != nil {
-		return nil, err
-	}
-	provider := Provider{Owner: owner, Name: name, Category: "ID Verification"}
-	existed, err := ormer.Engine.Get(&provider)
-	if err != nil {
-		return nil, err
-	}
-
-	if !existed {
-		return nil, fmt.Errorf(i18n.Translate(lang, "provider:the provider: %s does not exist"), applicationId)
-	}
-
-	return &provider, nil
-}
-
-func GetIdvProviderByApplication(applicationId, isCurrentProvider, lang string) (*Provider, error) {
-	if isCurrentProvider == "true" {
-		return GetIdvProviderByOwnerName(applicationId, lang)
-	}
-	application, err := GetApplication(applicationId)
-	if err != nil {
-		return nil, err
-	}
-
-	if application == nil || len(application.Providers) == 0 {
-		return nil, errors.New(i18n.Translate(lang, "provider:Invalid application id"))
-	}
-	for _, provider := range application.Providers {
-		if provider.Provider == nil {
-			continue
-		}
-		if provider.Provider.Category == "ID Verification" {
-			return GetIdvProviderByOwnerName(util.GetId(provider.Provider.Owner, provider.Provider.Name), lang)
-		}
-	}
-	return nil, nil
-}
-
 func providerChangeTrigger(owner string, oldName string, newName string) error {
 	session := ormer.Engine.NewSession()
 	defer session.Close()
@@ -679,9 +424,9 @@ func providerChangeTrigger(owner string, oldName string, newName string) error {
 	// global ("admin") providers are visible to every organization, others only to their own
 	var applications []*Application
 	if owner == "admin" {
-		err = ormer.Engine.Find(&applications)
+		err = session.Find(&applications)
 	} else {
-		err = ormer.Engine.Where("organization=?", owner).Find(&applications)
+		err = session.Where("organization=?", owner).Find(&applications)
 	}
 	if err != nil {
 		return err
@@ -714,7 +459,18 @@ func providerChangeTrigger(owner string, oldName string, newName string) error {
 		return err
 	}
 
-	_, err = session.Where("owner = ? AND provider_name = ?", owner, oldName).Cols("provider_name").Update(&ThirdPartyLink{ProviderName: newName})
+	// the owner of a link is the organization of its user
+	linkSession := session.Where("provider_name = ?", oldName)
+	if owner != "admin" {
+		linkSession = linkSession.And("owner = ?", owner)
+	}
+	_, err = linkSession.Cols("provider_name").Update(&ThirdPartyLink{ProviderName: newName})
+	if err != nil {
+		return err
+	}
+
+	// the provider row moves in the same transaction, so a taken name rolls everything back
+	_, err = session.Where("name=?", oldName).Cols("name").Update(&Provider{Name: newName})
 	if err != nil {
 		return err
 	}
@@ -739,96 +495,11 @@ func FromProviderToIdpInfo(ctx *context.Context, provider *Provider) (*idp.Provi
 		DisableSsl:    provider.DisableSsl,
 	}
 
-	if provider.Type == "WeChat" {
-		if ctx != nil && strings.Contains(ctx.Request.UserAgent(), "MicroMessenger") {
-			providerInfo.ClientId = provider.ClientId2
-			providerInfo.ClientSecret = provider.ClientSecret2
-		}
-	} else if provider.Type == "ADFS" || provider.Type == "AzureAD" || provider.Type == "AzureADB2C" || provider.Type == "Casdoor" || provider.Type == "Okta" || provider.Type == "OIDC" {
+	if provider.Type == "OIDC" || provider.Type == "AzureAD" {
 		providerInfo.HostUrl = provider.Domain
-	} else if provider.Type == "Alipay" && provider.Cert != "" {
-		cert, err := GetCertEx(util.GetId(provider.Owner, provider.Cert))
-		if err != nil {
-			return nil, fmt.Errorf("failed to load certificate for Alipay provider %s: %w", provider.Name, err)
-		}
-		if cert == nil {
-			return nil, fmt.Errorf("certificate not found for Alipay provider %s", provider.Name)
-		}
-		providerInfo.ClientSecret = cert.PrivateKey
-		providerInfo.AppCertificate = cert.Certificate
-		if provider.Metadata != "" {
-			rootCert, err := GetCertEx(util.GetId(provider.Owner, provider.Metadata))
-			if err != nil {
-				return nil, fmt.Errorf("failed to load root certificate for Alipay provider %s: %w", provider.Name, err)
-			}
-			if rootCert == nil {
-				return nil, fmt.Errorf("root certificate not found for Alipay provider %s", provider.Name)
-			}
-			providerInfo.RootCertificate = rootCert.PrivateKey
-		}
 	}
 
 	return providerInfo, nil
-}
-
-func GetIdvProviderFromProvider(provider *Provider) idv.IdvProvider {
-	if provider.Category != "ID Verification" {
-		return nil
-	}
-	return idv.GetIdvProvider(provider.Type, provider.ClientId, provider.ClientSecret, provider.Endpoint)
-}
-
-func GetLogProviderFromProvider(provider *Provider) (log.LogProvider, error) {
-	if provider.Category != "Log" {
-		return nil, fmt.Errorf("provider %s category is not Log", provider.Name)
-	}
-
-	if provider.Type == "Casdoor Permission Log" {
-		return log.NewPermissionLogProvider(provider.Name, func(owner, createdTime, providerName, message string) error {
-			name := log.GenerateEntryName()
-			entry := &Entry{
-				Owner:       owner,
-				Name:        name,
-				CreatedTime: createdTime,
-				UpdatedTime: createdTime,
-				DisplayName: name,
-				Provider:    providerName,
-				Application: CasdoorApplication,
-				Message:     message,
-			}
-			_, err := AddEntry(entry)
-			return err
-		}), nil
-	}
-
-	if provider.Type == "Agent" && provider.SubType == "OpenClaw" {
-		providerName := provider.Name
-		return log.NewOpenClawProvider(providerName, func(entryType, message, clientIp, userAgent string) error {
-			// Bypass: metrics entries are temporarily not persisted to the database.
-			if entryType == "metrics" {
-				return nil
-			}
-
-			name := log.GenerateEntryName()
-			currentTime := util.GetCurrentTime()
-			entry := &Entry{
-				Owner:       CasdoorOrganization,
-				Name:        name,
-				CreatedTime: currentTime,
-				UpdatedTime: currentTime,
-				DisplayName: name,
-				Provider:    providerName,
-				Type:        entryType,
-				ClientIp:    clientIp,
-				UserAgent:   userAgent,
-				Message:     message,
-			}
-			_, err := AddEntry(entry)
-			return err
-		}), nil
-	}
-
-	return log.GetLogProvider(provider.Type, provider.Host, provider.Port, provider.Title)
 }
 
 // InvokeCustomProviderLogout iterates through the application's Custom OAuth2 providers
@@ -859,7 +530,7 @@ func callProviderLogoutUrl(provider *Provider, accessToken string) {
 	params.Set("client_id", provider.ClientId)
 	params.Set("client_secret", provider.ClientSecret)
 
-	resp, err := getProviderHttpClient(provider).PostForm(provider.CustomLogoutUrl, params)
+	resp, err := GetProviderHttpClient(provider).PostForm(provider.CustomLogoutUrl, params)
 	if err != nil {
 		util.LogWarning(nil, "InvokeCustomProviderLogout: failed to call logout URL %s for provider %s: %v", provider.CustomLogoutUrl, provider.Name, err)
 		return

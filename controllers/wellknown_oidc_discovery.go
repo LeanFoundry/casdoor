@@ -78,7 +78,7 @@ func (c *RootController) GetOidcDiscoveryByOrganization() {
 // @Success 200 {object} jose.JSONWebKey
 // @router /.well-known/jwks [get]
 func (c *RootController) GetJwks() {
-	jwks, err := object.GetJsonWebKeySetWithSm2("")
+	jwks, err := object.GetJsonWebKeySet("")
 	if err != nil {
 		c.responseWellKnownError(http.StatusInternalServerError, err)
 		return
@@ -95,7 +95,34 @@ func (c *RootController) GetJwks() {
 // @router /.well-known/:application/jwks [get]
 func (c *RootController) GetJwksByApplication() {
 	application := c.Ctx.Input.Param(":application")
-	jwks, err := object.GetJsonWebKeySetWithSm2(application)
+	jwks, err := object.GetJsonWebKeySet(application)
+	if err != nil {
+		c.responseWellKnownError(http.StatusInternalServerError, err)
+		return
+	}
+	c.Data["json"] = jwks
+	c.ServeJSON()
+}
+
+// GetJwksByOrganization
+// @Title GetJwksByOrganization
+// @Tag OIDC API
+// @Param organization path string true "organization name"
+// @Success 200 {object} jose.JSONWebKey
+// @router /orgs/:organization/.well-known/jwks [get]
+func (c *RootController) GetJwksByOrganization() {
+	organization := c.Ctx.Input.Param(":organization")
+	oidcDiscovery, err := object.GetOidcDiscoveryByOrganization(c.Ctx.Request.Host, organization)
+	if err != nil {
+		c.responseWellKnownError(http.StatusInternalServerError, err)
+		return
+	}
+	if oidcDiscovery == nil {
+		c.responseWellKnownError(http.StatusNotFound, fmt.Errorf("the organization: %s doesn't exist or doesn't have its own issuer", organization))
+		return
+	}
+
+	jwks, err := object.GetJsonWebKeySetByOrganization(organization)
 	if err != nil {
 		c.responseWellKnownError(http.StatusInternalServerError, err)
 		return

@@ -26,7 +26,7 @@ import (
 // @Title MfaSetupInitiate
 // @Tag MFA API
 // @Description setup MFA
-// @Param   mfaType formData string true "The type of MFA to set up (app/sms/email)"
+// @Param   mfaType formData string true "The type of MFA to set up (app/email)"
 // @Param   owner   formData string true "The owner of the user"
 // @Param   name    formData string true "The name of the user"
 // @Success 200 {object} controllers.Response The Response object
@@ -104,7 +104,6 @@ func (c *ApiController) MfaSetupVerify() {
 	passcode := c.Ctx.Request.Form.Get("passcode")
 	secret := c.Ctx.Request.Form.Get("secret")
 	dest := c.Ctx.Request.Form.Get("dest")
-	countryCode := c.Ctx.Request.Form.Get("countryCode")
 
 	if mfaType == "" || passcode == "" {
 		c.ResponseError("missing auth type or passcode")
@@ -120,45 +119,12 @@ func (c *ApiController) MfaSetupVerify() {
 			return
 		}
 		config.Secret = secret
-	} else if mfaType == object.SmsType {
-		if dest == "" {
-			c.ResponseError("destination is missing")
-			return
-		}
-		config.Secret = dest
-		if countryCode == "" {
-			c.ResponseError("country code is missing")
-			return
-		}
-		config.CountryCode = countryCode
 	} else if mfaType == object.EmailType {
 		if dest == "" {
 			c.ResponseError("destination is missing")
 			return
 		}
 		config.Secret = dest
-	} else if mfaType == object.RadiusType {
-		if dest == "" {
-			c.ResponseError("RADIUS username is missing")
-			return
-		}
-		config.Secret = dest
-		if secret == "" {
-			c.ResponseError("RADIUS provider is missing")
-			return
-		}
-		config.URL = secret
-	} else if mfaType == object.PushType {
-		if dest == "" {
-			c.ResponseError("push notification receiver is missing")
-			return
-		}
-		config.Secret = dest
-		if secret == "" {
-			c.ResponseError("push notification provider is missing")
-			return
-		}
-		config.URL = secret
 	}
 
 	mfaUtil := object.GetMfaUtil(mfaType, config)
@@ -177,7 +143,8 @@ func (c *ApiController) MfaSetupVerify() {
 		return
 	}
 
-	verifiedDest := getMfaSetupDest(mfaType, dest, countryCode)
+	config.Owner = user.Owner
+	verifiedDest := getMfaSetupDest(mfaType, dest)
 	err = object.VerifyMfaWithLimit(user, func() error { return mfaUtil.SetupVerify(passcode, c.GetAcceptLanguage()) }, c.GetAcceptLanguage())
 	if err != nil {
 		c.ResponseError(err.Error())
@@ -189,23 +156,17 @@ func (c *ApiController) MfaSetupVerify() {
 
 const mfaSetupVerifiedDestSession = "mfaSetupVerifiedDest"
 
-func getMfaSetupDest(mfaType string, dest string, countryCode string) string {
-	if mfaType == object.SmsType {
-		dest, _ = util.GetE164Number(dest, countryCode)
-	}
+func getMfaSetupDest(mfaType string, dest string) string {
 	return mfaType + ":" + dest
 }
 
 func (c *ApiController) checkMfaSetupDest(user *object.User, mfaType string) bool {
-	if (mfaType != object.SmsType && mfaType != object.EmailType) || c.IsAdminOf(user) {
+	if mfaType != object.EmailType || c.IsAdminOf(user) {
 		return true
 	}
 
 	dest := user.Email
-	if mfaType == object.SmsType {
-		dest = user.Phone
-	}
-	if c.GetSession(mfaSetupVerifiedDestSession) != getMfaSetupDest(mfaType, dest, user.CountryCode) {
+	if c.GetSession(mfaSetupVerifiedDestSession) != getMfaSetupDest(mfaType, dest) {
 		c.ResponseError("the MFA destination has not been verified")
 		return false
 	}
@@ -227,7 +188,6 @@ func (c *ApiController) MfaSetupEnable() {
 	mfaType := c.Ctx.Request.Form.Get("mfaType")
 	secret := c.Ctx.Request.Form.Get("secret")
 	dest := c.Ctx.Request.Form.Get("dest")
-	countryCode := c.Ctx.Request.Form.Get("countryCode")
 	recoveryCodes := c.Ctx.Request.Form.Get("recoveryCodes")
 
 	user, err := object.GetUser(util.GetId(owner, name))
@@ -259,41 +219,6 @@ func (c *ApiController) MfaSetupEnable() {
 			}
 			user.Email = dest
 		}
-	} else if mfaType == object.SmsType {
-		if user.Phone == "" {
-			if dest == "" {
-				c.ResponseError("destination is missing")
-				return
-			}
-			user.Phone = dest
-			if countryCode == "" {
-				c.ResponseError("country code is missing")
-				return
-			}
-			user.CountryCode = countryCode
-		}
-	} else if mfaType == object.RadiusType {
-		if dest == "" {
-			c.ResponseError("RADIUS username is missing")
-			return
-		}
-		config.Secret = dest
-		if secret == "" {
-			c.ResponseError("RADIUS provider is missing")
-			return
-		}
-		config.URL = secret
-	} else if mfaType == object.PushType {
-		if dest == "" {
-			c.ResponseError("push notification receiver is missing")
-			return
-		}
-		config.Secret = dest
-		if secret == "" {
-			c.ResponseError("push notification provider is missing")
-			return
-		}
-		config.URL = secret
 	}
 
 	if recoveryCodes == "" {
@@ -387,6 +312,12 @@ func (c *ApiController) SetPreferredMfa() {
 	}
 	if user == nil {
 		c.ResponseError("User doesn't exist")
+		return
+	}
+
+	// an empty or unknown type would turn the second factor off
+	if !user.GetMfaProps(mfaType, false).Enabled {
+		c.ResponseError("Invalid multi-factor authentication type")
 		return
 	}
 

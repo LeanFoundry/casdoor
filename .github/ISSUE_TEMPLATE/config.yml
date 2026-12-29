@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Documentation
-    url: https://casdoor.ai/docs
-    about: Installation, configuration and integration guides
-  - name: Discord
-    url: https://discord.gg/5rPsrAzK7S
-    about: Ask questions and talk with the community
+  - name: Manual
+    url: https://leanfoundry.github.io/casdoor/manual.html
+    about: Install and use this fork
   - name: Security vulnerability
-    url: https://github.com/casdoor/casdoor/security/policy
-    about: Do not open a public issue, follow the security policy to report it privately
+    url: https://github.com/LeanFoundry/casdoor/security/policy
+    about: Report it privately, not in a public issue
+  - name: The original Casdoor
+    url: https://github.com/casdoor/casdoor/issues
+    about: For problems that also happen in the original project

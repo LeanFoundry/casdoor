@@ -224,6 +224,9 @@ func isPublicEmailDomain(domain string) bool {
 
 func getFaviconFileBuffer(client *http.Client, email string) (*bytes.Buffer, string, error) {
 	tokens := strings.Split(email, "@")
+	if len(tokens) < 2 {
+		return nil, "", nil
+	}
 	domain := tokens[1]
 	if isPublicEmailDomain(domain) {
 		return nil, "", nil

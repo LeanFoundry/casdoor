@@ -155,7 +155,7 @@ export function useApplicationTheme(application: any, enabled = true) {
         // fall through to the default
       }
     }
-    return Conf.getThemeDefault();
+    return Conf.ThemeDefault;
   }, [application]);
 
   useThemeData(enabled ? themeData : undefined);
@@ -225,12 +225,12 @@ export function useApplicationHelmet(application: any) {
 }
 
 /** what the tab shows before an organization has been loaded */
-const DEFAULT_FAVICON = "https://cdn.casdoor.com/static/favicon.png";
+const DEFAULT_FAVICON = "/favicon.svg";
 
 /**
  * The console's tab title and favicon, which follow the signed-in user's
- * organization. Signed out, the favicon falls back to Casdoor's own — the same
- * two <Helmet> blocks web/src/App.js renders.
+ * organization. Signed out, the favicon falls back to the neutral one in
+ * index.html — the same two <Helmet> blocks web/src/App.js renders.
  */
 export function useAccountHelmet(account: any) {
   const organization = account?.organization;

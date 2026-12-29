@@ -64,7 +64,7 @@ func TestFaceIdUsesLowerCamelImageUrlJsonField(t *testing.T) {
 }
 
 func TestSyncAvatarsFromGitHub(t *testing.T) {
-	InitConfig()
+	initTestDb(t)
 
 	users, _ := GetGlobalUsers()
 	for _, user := range users {
@@ -78,7 +78,7 @@ func TestSyncAvatarsFromGitHub(t *testing.T) {
 }
 
 func TestSyncIds(t *testing.T) {
-	InitConfig()
+	initTestDb(t)
 
 	users, _ := GetGlobalUsers()
 	for _, user := range users {
@@ -88,23 +88,6 @@ func TestSyncIds(t *testing.T) {
 
 		user.Id = util.GenerateId()
 		updateUserColumn("id", user)
-	}
-}
-
-func TestSyncHashes(t *testing.T) {
-	InitConfig()
-
-	users, _ := GetGlobalUsers()
-	for _, user := range users {
-		if user.Hash != "" {
-			continue
-		}
-
-		err := user.UpdateUserHash()
-		if err != nil {
-			panic(err)
-		}
-		updateUserColumn("hash", user)
 	}
 }
 
@@ -133,7 +116,7 @@ func TestGetMaskedUsers(t *testing.T) {
 }
 
 func TestGetUserByField(t *testing.T) {
-	InitConfig()
+	initTestDb(t)
 
 	user, _ := GetUserByField("built-in", "DingTalk", "test")
 	if user != nil {
@@ -144,7 +127,7 @@ func TestGetUserByField(t *testing.T) {
 }
 
 func TestGetEmailsForUsers(t *testing.T) {
-	InitConfig()
+	initTestDb(t)
 
 	emailMap := map[string]int{}
 	emails := []string{}

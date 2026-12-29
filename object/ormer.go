@@ -27,11 +27,8 @@ import (
 	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/util"
 	xormadapter "github.com/casdoor/xorm-adapter/v3"
-	_ "github.com/go-sql-driver/mysql"  // db = mysql
-	_ "github.com/lib/pq"               // db = postgres
-	_ "github.com/microsoft/go-mssqldb" // db = mssql
+	_ "github.com/lib/pq" // db = postgres
 	"github.com/xorm-io/xorm"
-	"github.com/xorm-io/xorm/core"
 	"github.com/xorm-io/xorm/names"
 	_ "modernc.org/sqlite" // db = sqlite
 )
@@ -119,13 +116,6 @@ func InitAdapter() {
 }
 
 func CreateTables() {
-	if createDatabase {
-		err := ormer.CreateDatabase()
-		if err != nil {
-			panic(err)
-		}
-	}
-
 	ormer.createTable()
 }
 
@@ -176,28 +166,8 @@ func NewAdapter(driverName string, dataSourceName string, dbName string) (*Ormer
 	return a, nil
 }
 
-// NewAdapterFromDb is the constructor for Ormer.
-func NewAdapterFromDb(driverName string, dataSourceName string, dbName string, db *sql.DB) (*Ormer, error) {
-	a := &Ormer{}
-	a.driverName = driverName
-	a.dataSourceName = dataSourceName
-	a.dbName = dbName
-	a.Db = db
-
-	// Open the DB, create it if not existed.
-	err := a.openFromDb(a.Db)
-	if err != nil {
-		return nil, err
-	}
-
-	// Call the destructor when the object is released.
-	runtime.SetFinalizer(a, finalizer)
-
-	return a, nil
-}
-
 func refineDataSourceNameForPostgres(dataSourceName string) string {
-	reg := regexp.MustCompile(`dbname=[^ ]+\s*`)
+	reg := regexp.MustCompile(`dbname=[^ ]+`)
 	return reg.ReplaceAllString(dataSourceName, "dbname=postgres")
 }
 
@@ -237,21 +207,6 @@ func createDatabaseForPostgres(driverName string, dataSourceName string, dbName 
 	}
 }
 
-func (a *Ormer) CreateDatabase() error {
-	if a.driverName == "postgres" {
-		return nil
-	}
-
-	engine, err := xorm.NewEngine(a.driverName, a.dataSourceName)
-	if err != nil {
-		return err
-	}
-	defer engine.Close()
-
-	_, err = engine.Exec(fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s default charset utf8mb4 COLLATE utf8mb4_general_ci", a.dbName))
-	return err
-}
-
 func setPostgresSchema(engine *xorm.Engine, dataSourceName string) error {
 	schema := util.GetValueFromDataSourceName("search_path", dataSourceName)
 	if schema != "" {
@@ -276,10 +231,7 @@ func setPostgresSchema(engine *xorm.Engine, dataSourceName string) error {
 }
 
 func (a *Ormer) open() error {
-	dataSourceName := a.dataSourceName + a.dbName
-	if a.driverName != "mysql" {
-		dataSourceName = a.dataSourceName
-	}
+	dataSourceName := a.dataSourceName
 
 	driverName := a.driverName
 	if driverName == "sqlite3" {
@@ -301,37 +253,22 @@ func (a *Ormer) open() error {
 	return nil
 }
 
-func (a *Ormer) openFromDb(db *sql.DB) error {
-	dataSourceName := a.dataSourceName + a.dbName
-	if a.driverName != "mysql" {
-		dataSourceName = a.dataSourceName
-	}
-
-	xormDb := core.FromDB(db)
-
-	driverName := a.driverName
-	if driverName == "sqlite3" {
-		driverName = "sqlite"
-	}
-	engine, err := xorm.NewEngineWithDB(driverName, dataSourceName, xormDb)
-	if err != nil {
-		return err
-	}
-
-	if a.driverName == "postgres" {
-		err = setPostgresSchema(engine, dataSourceName)
-		if err != nil {
-			return err
-		}
-	}
-
-	a.Engine = engine
-	return nil
-}
-
 func (a *Ormer) close() {
 	runtime.SetFinalizer(a, nil)
 	finalizer(a)
+}
+
+// createEmailIndex serves the email lookup that ignores case. xorm can't read an index on an expression and
+// would stop the next start, but it skips names that end in _pkey. SQLite has no such exception, so none there
+func (a *Ormer) createEmailIndex() error {
+	if a.driverName != "postgres" {
+		return nil
+	}
+
+	table := a.Engine.TableName(new(User), true)
+	index := a.Engine.TableName(new(User)) + "_email_lower_pkey"
+	_, err := a.Engine.Exec(fmt.Sprintf(`CREATE INDEX IF NOT EXISTS "%s" ON %s (lower(email))`, index, a.Engine.Quote(table)))
+	return err
 }
 
 func (a *Ormer) createTable() {
@@ -349,6 +286,11 @@ func (a *Ormer) createTable() {
 	}
 
 	err = a.Engine.Sync2(new(User))
+	if err != nil {
+		panic(err)
+	}
+
+	err = a.createEmailIndex()
 	if err != nil {
 		panic(err)
 	}
@@ -413,92 +355,12 @@ func (a *Ormer) createTable() {
 		panic(err)
 	}
 
-	err = a.Engine.Sync2(new(SigninTrace))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(McpRecord))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(ConsentLog))
-	if err != nil {
-		panic(err)
-	}
-
 	err = a.Engine.Sync2(new(Token))
 	if err != nil {
 		panic(err)
 	}
 
-	err = a.Engine.Sync2(new(Product))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Payment))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Order))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Plan))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Pricing))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Subscription))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Transaction))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Coupon))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(CouponUsage))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Integration))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Syncer))
-	if err != nil {
-		panic(err)
-	}
-
 	err = a.Engine.Sync2(new(Record))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Webhook))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(WebhookEvent))
 	if err != nil {
 		panic(err)
 	}
@@ -513,62 +375,7 @@ func (a *Ormer) createTable() {
 		panic(err)
 	}
 
-	err = a.Engine.Sync2(new(CertLoginTicket))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Ldap))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(RadiusAccounting))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(RadiusClient))
-	if err != nil {
-		panic(err)
-	}
-
 	err = a.Engine.Sync2(new(xormadapter.CasbinRule))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Form))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Ticket))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Agent))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Server))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Entry))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Site))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(Rule))
 	if err != nil {
 		panic(err)
 	}
@@ -593,23 +400,4 @@ func (a *Ormer) createTable() {
 		panic(err)
 	}
 
-	err = a.Engine.Sync2(new(PrivilegedAccount))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(AccessReview))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(PrivilegedRequest))
-	if err != nil {
-		panic(err)
-	}
-
-	err = a.Engine.Sync2(new(AccessReviewItem))
-	if err != nil {
-		panic(err)
-	}
 }

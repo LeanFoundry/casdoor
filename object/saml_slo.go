@@ -172,10 +172,6 @@ func logoutUserSession(user *User, sessionId string, host string) error {
 	}
 	DeleteBeegoSession([]string{sessionId})
 
-	go func() {
-		_ = SendSsoLogoutNotifications(user, []string{sessionId}, sessionTokens)
-	}()
-
 	return nil
 }
 

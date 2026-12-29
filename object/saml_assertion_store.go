@@ -15,14 +15,8 @@
 package object
 
 import (
-	"context"
-	"strings"
 	"sync"
 	"time"
-
-	"github.com/beego/beego/v2/core/logs"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/redis/go-redis/v9"
 )
 
 // samlAssertionStore remembers the IDs of the SAML assertions already consumed until
@@ -32,28 +26,7 @@ type samlAssertionStore interface {
 	MarkUsed(id string, ttl time.Duration) (bool, error)
 }
 
-const samlAssertionRedisPrefix = "casdoor:saml_assertion:"
-
 var SamlAssertionStore samlAssertionStore = &memorySamlAssertionStore{expiries: map[string]time.Time{}}
-
-// InitSamlAssertionStore switches SamlAssertionStore to Redis when it is configured, so
-// that replay detection also holds across multiple Casdoor replicas.
-func InitSamlAssertionStore() {
-	config := conf.GetRedisConfig()
-	if config == nil {
-		return
-	}
-
-	addrs := strings.Join(config.Addrs, ";")
-	client, err := newRedisClient(config)
-	if err != nil {
-		logs.Warn("saml_assertion_store: failed to connect to Redis (%s), falling back to in-memory store: %v", addrs, err)
-		return
-	}
-
-	SamlAssertionStore = &redisSamlAssertionStore{client: client}
-	logs.Info("saml_assertion_store: using Redis backend at %s", addrs)
-}
 
 type memorySamlAssertionStore struct {
 	mu       sync.Mutex
@@ -76,16 +49,4 @@ func (s *memorySamlAssertionStore) MarkUsed(id string, ttl time.Duration) (bool,
 	}
 	s.expiries[id] = now.Add(ttl)
 	return false, nil
-}
-
-type redisSamlAssertionStore struct {
-	client redis.Cmdable
-}
-
-func (s *redisSamlAssertionStore) MarkUsed(id string, ttl time.Duration) (bool, error) {
-	isNew, err := s.client.SetNX(context.Background(), samlAssertionRedisPrefix+id, "1", ttl).Result()
-	if err != nil {
-		return false, err
-	}
-	return !isNew, nil
 }

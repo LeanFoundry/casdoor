@@ -116,19 +116,14 @@ export function setPassword(userOwner, userName, oldPassword, newPassword, code:
   }).then(res => res.json());
 }
 
-export function sendCode(captchaType, captchaToken, clientSecret, method, countryCode: any = "", dest, type, applicationId, checkUser: any = "", signinPath: any = "") {
-  if (Setting.isValidEmail(dest) && type !== "email") {
-    type = "email";
-  }
-
+export function sendCode(captchaType, captchaToken, clientSecret, method, dest, applicationId, checkUser: any = "", signinPath: any = "") {
   const formData = new FormData();
   formData.append("captchaType", captchaType);
   formData.append("captchaToken", captchaToken);
   formData.append("clientSecret", clientSecret);
   formData.append("method", method);
-  formData.append("countryCode", countryCode);
   formData.append("dest", dest);
-  formData.append("type", type);
+  formData.append("type", "email");
   formData.append("applicationId", applicationId);
   formData.append("checkUser", checkUser);
   // the magic link comes back to the sign-in page it was asked for, with its OAuth request
@@ -179,9 +174,9 @@ export function verifyCaptcha(owner, name, captchaType, captchaToken, clientSecr
   });
 }
 
-/** Data is "merge" when the email or phone belongs to another account that can be merged with the signed-in one. */
-export function checkUserMerge(type: string, dest: string, countryCode: string, keep: "current" | "other") {
-  const query = new URLSearchParams({type, dest, countryCode, keep});
+/** Data is "merge" when the email belongs to another account that can be merged with the signed-in one. */
+export function checkUserMerge(dest: string, keep: "current" | "other") {
+  const query = new URLSearchParams({type: "email", dest, keep});
   return fetch(`${Setting.ServerUrl}/api/check-user-merge?${query}`, {
     method: "GET",
     credentials: "include",
@@ -191,7 +186,7 @@ export function checkUserMerge(type: string, dest: string, countryCode: string, 
   }).then(res => res.json());
 }
 
-/** Merges the signed-in user with the account that owns the verified email, phone or third-party account. */
+/** Merges the signed-in user with the account that owns the verified email or third-party account. */
 export function mergeUser(params: Record<string, string>) {
   const formData = new FormData();
   Object.entries(params).forEach(([key, value]) => formData.append(key, value ?? ""));
@@ -205,12 +200,11 @@ export function mergeUser(params: Record<string, string>) {
   }).then(res => res.json());
 }
 
-export function resetEmailOrPhone(dest, type, code, countryCode = "") {
+export function resetEmail(dest, code) {
   const formData = new FormData();
   formData.append("dest", dest);
-  formData.append("type", type);
+  formData.append("type", "email");
   formData.append("code", code);
-  formData.append("countryCode", countryCode);
   return fetch(`${Setting.ServerUrl}/api/reset-email-or-phone`, {
     method: "POST",
     credentials: "include",
@@ -293,61 +287,3 @@ export function removeUserFromGroup({owner, name, groupName}) {
   }).then(res => res.json());
 }
 
-export function verifyIdentification(owner, name, provider) {
-  let url = `${Setting.ServerUrl}/api/verify-identification`;
-  const params = [];
-
-  if (owner && name) {
-    params.push(`owner=${owner}`);
-    params.push(`name=${name}`);
-  }
-
-  if (provider) {
-    params.push(`provider=${encodeURIComponent(provider)}`);
-  }
-
-  if (params.length > 0) {
-    url += `?${params.join("&")}`;
-  }
-
-  return fetch(url, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Accept-Language": Setting.getAcceptLanguage(),
-    },
-  }).then(res => res.json());
-}
-
-export function getUserPersonalInfo(id: string, field: string) {
-  return fetch(`${Setting.ServerUrl}/api/get-user-personal-info?id=${encodeURIComponent(id)}&field=${encodeURIComponent(field)}`, {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      "Accept-Language": Setting.getAcceptLanguage(),
-    },
-  }).then(res => res.json());
-}
-
-export function exportOwnData() {
-  return fetch(`${Setting.ServerUrl}/api/export-own-data`, {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      "Accept-Language": Setting.getAcceptLanguage(),
-    },
-  }).then(res => res.json());
-}
-
-export function deleteOwnAccount(password: string) {
-  const formData = new FormData();
-  formData.append("password", password);
-  return fetch(`${Setting.ServerUrl}/api/delete-own-account`, {
-    method: "POST",
-    credentials: "include",
-    body: formData,
-    headers: {
-      "Accept-Language": Setting.getAcceptLanguage(),
-    },
-  }).then(res => res.json());
-}

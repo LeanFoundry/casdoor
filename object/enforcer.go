@@ -328,16 +328,32 @@ func GetFilteredPoliciesMulti(id string, filters []Filter) ([]*xormadapter.Casbi
 	return filteredPolicies, nil
 }
 
+// getPolicySection returns "p" or "g", the section of the model that defines the policy type
+func (enforcer *Enforcer) getPolicySection(ptype string) (string, error) {
+	for _, section := range []string{"p", "g"} {
+		if _, ok := enforcer.GetModel()[section][ptype]; ok {
+			return section, nil
+		}
+	}
+
+	return "", fmt.Errorf("the model of enforcer: %s has no policy type: %s", enforcer.GetId(), ptype)
+}
+
 func UpdatePolicy(id string, ptype string, oldPolicy []string, newPolicy []string) (bool, error) {
 	enforcer, err := GetInitializedEnforcer(id)
 	if err != nil {
 		return false, err
 	}
 
-	if ptype == "p" {
-		return enforcer.UpdatePolicy(oldPolicy, newPolicy)
+	section, err := enforcer.getPolicySection(ptype)
+	if err != nil {
+		return false, err
+	}
+
+	if section == "p" {
+		return enforcer.UpdateNamedPolicy(ptype, oldPolicy, newPolicy)
 	} else {
-		return enforcer.UpdateGroupingPolicy(oldPolicy, newPolicy)
+		return enforcer.UpdateNamedGroupingPolicy(ptype, oldPolicy, newPolicy)
 	}
 }
 
@@ -347,10 +363,15 @@ func AddPolicy(id string, ptype string, policy []string) (bool, error) {
 		return false, err
 	}
 
-	if ptype == "p" {
-		return enforcer.AddPolicy(policy)
+	section, err := enforcer.getPolicySection(ptype)
+	if err != nil {
+		return false, err
+	}
+
+	if section == "p" {
+		return enforcer.AddNamedPolicy(ptype, policy)
 	} else {
-		return enforcer.AddGroupingPolicy(policy)
+		return enforcer.AddNamedGroupingPolicy(ptype, policy)
 	}
 }
 
@@ -360,10 +381,15 @@ func RemovePolicy(id string, ptype string, policy []string) (bool, error) {
 		return false, err
 	}
 
-	if ptype == "p" {
-		return enforcer.RemovePolicy(policy)
+	section, err := enforcer.getPolicySection(ptype)
+	if err != nil {
+		return false, err
+	}
+
+	if section == "p" {
+		return enforcer.RemoveNamedPolicy(ptype, policy)
 	} else {
-		return enforcer.RemoveGroupingPolicy(policy)
+		return enforcer.RemoveNamedGroupingPolicy(ptype, policy)
 	}
 }
 

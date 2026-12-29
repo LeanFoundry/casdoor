@@ -1,18 +1,18 @@
 import * as React from "react";
 import i18next from "i18next";
 import {Link, useLocation, useNavigate, useParams} from "react-router-dom";
-import {ShieldCheck, Users} from "lucide-react";
+import {ChevronRight, ShieldCheck, Users} from "lucide-react";
 import {UnauthorizedPage} from "@/components/common/UnauthorizedPage";
 import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {Badge} from "@/components/ui/badge";
+import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@/components/ui/collapsible";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Switch} from "@/components/ui/switch";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import {Tooltip, TooltipContent, TooltipTrigger} from "@/components/ui/tooltip";
-import {CountryCodeSelect} from "@/components/common/CountryCodeSelect";
 import {ConfirmButton} from "@/components/common/ConfirmButton";
 import {Loading} from "@/components/common/Loading";
 import {MultiSelect} from "@/components/common/MultiSelect";
@@ -23,22 +23,18 @@ import {EditableTable} from "@/components/crud/EditableTable";
 import {MapTable} from "@/components/crud/MapTable";
 import {formGridClass} from "@/components/crud/FormRow";
 import {AffiliationAddressSelect, AffiliationField, useAffiliation} from "@/components/user/AffiliationSelect";
-import {CartTable} from "@/components/user/CartTable";
 import {CasdoorAppQrCode, CasdoorAppUrl, CasdoorAuthenticatorLink} from "@/components/user/CasdoorAppConnector";
 import {ConsentTable} from "@/components/user/ConsentTable";
-import {FaceIdTable} from "@/components/user/FaceIdTable";
 import {CropperDivModal, UserImageField} from "@/components/user/CropperDivModal";
 import {ThirdPartyLogins} from "@/components/user/OAuthWidget";
 import {AccountItemRow, AccountItemsProvider} from "@/components/user/AccountItemRow";
 import {EnableMfaButton} from "@/components/user/EnableMfaButton";
-import {TotpMfaType} from "@/components/auth/mfa/constants";
+import {EmailMfaType} from "@/components/auth/mfa/constants";
 import {MfaItemsTable} from "@/components/auth/mfa/MfaItemsTable";
 import {isAccountItemVisible} from "@/lib/account-items";
 import {PasswordModal} from "@/components/user/PasswordModal";
 import {ResetModal} from "@/components/user/ResetModal";
-import {PersonalDataActions, RevealButton} from "@/components/user/PersonalInfo";
-import {TransactionTable} from "@/components/user/TransactionTable";
-import {WebauthnCredentialTable} from "@/components/user/WebauthnCredentialTable";
+import NotFoundPage from "@/pages/NotFoundPage";
 import {useAccount} from "@/hooks/use-account";
 import {useEditRecord} from "@/hooks/use-edit-record";
 import {dropExtraPhysicalGroups, useApplicationOptions, useGroupList, useGroupOptions, useOrganizationOptions} from "@/hooks/use-options";
@@ -46,13 +42,18 @@ import {getModeTitleKey, submitEdit} from "@/lib/crud";
 import * as ApplicationBackend from "@/backend/ApplicationBackend";
 import * as OrganizationBackend from "@/backend/OrganizationBackend";
 import * as MfaBackend from "@/backend/MfaBackend";
-import * as TransactionBackend from "@/backend/TransactionBackend";
 import * as UserBackend from "@/backend/UserBackend";
 import * as Setting from "@/lib/setting";
-import {canDelegated, isDelegatedAdmin, isDelegatedAdminOf} from "@/lib/delegated-admin";
 
 /** the value a Radix tab needs for the account item whose `tab` is the empty string */
 const DEFAULT_TAB = "__default__";
+// Casdoor is used for sign-in only: these rows come first, in this order, and every
+// other row goes into a section that starts collapsed.
+const MAIN_SECTIONS: [string, string[]][] = [
+  ["cert:Account", ["Organization", "Name", "Display name", "Email", "Groups", "Is admin", "Is forbidden"]],
+  ["application:Security", ["Password", "Multi-factor authentication", "3rd-party logins"]],
+];
+const MAIN_ROWS = new Set(MAIN_SECTIONS.flatMap(([, names]) => names));
 
 const GENDERS = ["Male", "Female", "Other"];
 /** the three ID card pictures, stored as user properties and uploaded under the same tag */
@@ -79,6 +80,8 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
   const userName = self ? account?.name ?? "" : params.userName ?? "";
   const [saving, setSaving] = React.useState(false);
   // the antd page keeps the open tab in the URL hash; "" is the unnamed tab
+  /** the values a change of organization replaced, as they were under the saved one */
+  const ownerCleared = React.useRef<Record<string, any>>({});
   const [activeTab, setActiveTab] = React.useState(() => window.location.hash.replace(/^#/, "") || DEFAULT_TAB);
   const selectTab = (key: string) => {
     setActiveTab(key);
@@ -89,18 +92,18 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
   const [removingMfa, setRemovingMfa] = React.useState(false);
   // the signup application drives the 3rd-party login rows and the reset-code flow
   const [application, setApplication] = React.useState<any>(null);
-  const [transactions, setTransactions] = React.useState<any[]>([]);
 
   const organizations = useOrganizationOptions();
-  const applications = useApplicationOptions(organizationName);
-  const groups = useGroupOptions(organizationName);
-  const groupList = useGroupList(organizationName);
-
-  const {record: user, updateField, updateFields, loading, denied, mode, setMode, reload} = useEditRecord<any>({
+  const {record: user, updateField, updateFields, loading, notFound, denied, mode, setMode, reload} = useEditRecord<any>({
     fetch: () => UserBackend.getUser(organizationName, userName),
     deps: [organizationName, userName],
   });
   const affiliation = useAffiliation(application, user);
+  // the pickers offer the objects of the user's organization, not of the one in the URL
+  const owner = user?.owner ?? organizationName;
+  const applications = useApplicationOptions(owner);
+  const groups = useGroupOptions(owner);
+  const groupList = useGroupList(owner);
 
   React.useEffect(() => {
     setMfaItems(user?.multiFactorAuths ?? []);
@@ -124,11 +127,6 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
         setApplication(res.data ?? null);
       }
     });
-    TransactionBackend.getTransactions(organizationName, "", "", "user", userName).then((res: any) => {
-      if (res.status === "ok") {
-        setTransactions(res.data ?? []);
-      }
-    });
   }, [mode, organizationName, userName]);
 
   React.useEffect(() => {
@@ -148,15 +146,16 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
     return <UnauthorizedPage />;
   }
 
+  if (notFound) {
+    return <NotFoundPage />;
+  }
+
   if (loading || user === null || (self && !account)) {
     return <Loading />;
   }
 
   const isSelf = !!account && (user.id && account.id ? user.id === account.id : account.owner === user.owner && account.name === user.name);
-  const isLocalAdmin = Setting.isLocalAdminUser(account);
-  // a delegated admin edits the users of their groups like an admin, except making admins and renaming
-  const isDelegated = !isLocalAdmin && !isSelf && isDelegatedAdmin(account) && (mode === "add" || isDelegatedAdminOf(account, user));
-  const isAdmin = isLocalAdmin || isDelegated;
+  const isAdmin = Setting.isLocalAdminUser(account);
   // The form layout and MFA items are a per-organization policy, and `get-user-application`
   // is the only way a non-admin can read their own organization, so prefer it over the
   // admin-only `get-organization` this page also fetches.
@@ -166,6 +165,22 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
   const visibleMfaItems = mfaItems.filter(
     (item: any) => item.enabled || allowedMfaTypes.length === 0 || allowedMfaTypes.includes(item.mfaType),
   );
+
+  const userListUrl = sessionStorage.getItem("userListUrl") ?? "/users";
+
+  // groups and the signup application belong to the organization; like the antd page,
+  // the user gets the first application of the new one
+  const changeOwner = (value: string) => {
+    if (user.owner === organizationName) {
+      ownerCleared.current = {groups: user.groups, signupApplication: user.signupApplication};
+    }
+    updateFields({owner: value, groups: [], signupApplication: ""});
+    ApplicationBackend.getApplicationsByOrganization("admin", value).then((res: any) => {
+      if (res.status === "ok") {
+        updateFields({signupApplication: res.data?.[0]?.name ?? ""});
+      }
+    });
+  };
 
   const save = async(exitAfterSave: boolean) => {
     const isAdd = mode === "add";
@@ -189,10 +204,10 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
           } else if (self || !isAdmin) {
             navigate("/");
           } else {
-            navigate("/users");
+            navigate(userListUrl);
           }
-        } else if (user.name !== userName) {
-          navigate(`/users/${user.owner}/${user.name}`, {replace: true});
+        } else if (!self && (user.name !== userName || user.owner !== organizationName)) {
+          navigate(`/users/${user.owner}/${user.name}${window.location.hash}`, {replace: true});
         } else if (isAdd) {
           // the user exists now: its ID is generated by the server, and its avatar,
           // MFA and consents can be loaded
@@ -203,7 +218,8 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
         // a rejected rename would otherwise leave the form pointing at a user that
         // does not exist, and the next save would hit the wrong URL
         if (!isAdd) {
-          updateFields({owner: organizationName, name: userName});
+          const moved = user.owner !== organizationName;
+          updateFields({...(moved ? ownerCleared.current : {}), owner: organizationName, name: userName});
         }
       },
     });
@@ -234,26 +250,6 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
       .finally(() => setRemovingMfa(false));
   };
 
-  const verifyIdentification = () => {
-    if (!user.idCard || !user.idCardType) {
-      Setting.showMessage("error", i18next.t("user:Please fill in ID card information first"));
-      return;
-    }
-    if (!user.realName) {
-      Setting.showMessage("error", i18next.t("user:Please fill in your real name first"));
-      return;
-    }
-    // the backend picks the provider and the logged-in user itself
-    UserBackend.verifyIdentification(user.owner, user.name, "").then((res: any) => {
-      if (res.status === "ok") {
-        Setting.showMessage("success", i18next.t("user:Identity verification successful"));
-        reload();
-      } else {
-        Setting.showMessage("error", res.msg);
-      }
-    });
-  };
-
   const isSelfOrAdmin = isSelf || isAdmin;
 
   const avatarUrl = Setting.getEffectiveAvatarUrl(user);
@@ -270,7 +266,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
         <SearchableSelect
           value={user.owner}
           disabled={!Setting.isAdminUser(account)}
-          onChange={(v) => updateField("owner", v)}
+          onChange={changeOwner}
           options={organizations}
         />
       </AccountItemRow>
@@ -282,7 +278,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
     ),
     "Name": (
       <AccountItemRow name="Name" labelKey="general:Name">
-        <Input value={user.name ?? ""} disabled={!isLocalAdmin && !(isDelegated && mode === "add")} onChange={(e) => updateField("name", e.target.value)} />
+        <Input value={user.name ?? ""} disabled={!isAdmin} onChange={(e) => updateField("name", e.target.value)} />
       </AccountItemRow>
     ),
     "Display name": (
@@ -329,7 +325,6 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
       <AccountItemRow name="Email" labelKey="general:Email">
         <div className="flex items-center gap-2">
           <Input type="email" value={user.email ?? ""} disabled={!isAdmin} onChange={(e) => updateField("email", e.target.value)} />
-          {!isSelf ? <RevealButton userId={`${user.owner}/${user.name}`} field="email" value={user.email} onReveal={(v) => updateField("email", v)} /> : null}
           {isAdmin ? (
             <label className="flex shrink-0 items-center gap-2 text-sm">
               <Switch checked={!!user.emailVerified} onCheckedChange={(v) => updateField("emailVerified", v)} />
@@ -340,30 +335,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
           ) : null}
           {/* the backend resolves the current user itself, so only the user can reset their own */}
           {isSelf ? (
-            <ResetModal application={application} destType="email" buttonText={i18next.t("user:Reset Email...")} />
-          ) : null}
-        </div>
-      </AccountItemRow>
-    ),
-    "Phone": (
-      <AccountItemRow name="Phone" labelKey="general:Phone">
-        <div className="flex gap-2">
-          <div className="w-32 shrink-0">
-            <CountryCodeSelect
-              value={user.countryCode ?? ""}
-              onChange={(v) => updateField("countryCode", v)}
-              countryCodes={userOrganization.countryCodes}
-            />
-          </div>
-          <Input value={user.phone ?? ""} disabled={!isAdmin} onChange={(e) => updateField("phone", e.target.value)} />
-          {!isSelf ? <RevealButton userId={`${user.owner}/${user.name}`} field="phone" value={user.phone} onReveal={(v) => updateField("phone", v)} /> : null}
-          {isSelf ? (
-            <ResetModal
-              application={application}
-              destType="phone"
-              countryCode={user.countryCode ?? ""}
-              buttonText={i18next.t("user:Reset Phone...")}
-            />
+            <ResetModal application={application} buttonText={i18next.t("user:Reset Email...")} />
           ) : null}
         </div>
       </AccountItemRow>
@@ -390,7 +362,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
             onChange={(v) => updateField("tag", v)}
             options={(userOrganization.tags as string[]).map((tag) => {
               const tokens = tag.split("|");
-              return {value: tokens[0], label: Setting.getLanguage() !== "zh" ? tokens[0] : tokens[1]};
+              return {value: tokens[0], label: tokens[0]};
             })}
           />
         ) : (
@@ -596,10 +568,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
     ),
     "ID card": (
       <AccountItemRow name="ID card" labelKey="user:ID card">
-        <div className="flex items-center gap-2">
-          <Input value={user.idCard ?? ""} onChange={(e) => updateField("idCard", e.target.value)} />
-          {!isSelf ? <RevealButton userId={`${user.owner}/${user.name}`} field="idCard" value={user.idCard} onReveal={(v) => updateField("idCard", v)} /> : null}
-        </div>
+        <Input value={user.idCard ?? ""} onChange={(e) => updateField("idCard", e.target.value)} />
       </AccountItemRow>
     ),
     "Real name": (
@@ -633,13 +602,6 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
     "ID verification": (
       <AccountItemRow name="ID verification" labelKey="user:ID verification">
         <div className="flex items-center gap-2">
-          <Button
-            // the verification result is written back to the saved user, so it needs the user to exist
-            disabled={!!user.isVerified || mode === "add"}
-            onClick={verifyIdentification}
-          >
-            {user.isVerified ? i18next.t("user:Verified") : i18next.t("user:Verify Identity")}
-          </Button>
           {isAdmin ? (
             <Switch checked={!!user.isVerified} onCheckedChange={(v) => updateField("isVerified", v)} />
           ) : user.isVerified ? (
@@ -691,16 +653,6 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
         />
       </AccountItemRow>
     ),
-    "Balance credit": (
-      <AccountItemRow name="Balance credit" labelKey="organization:Balance credit">
-        <Input
-          type="number"
-          step="0.01"
-          value={user.balanceCredit ?? 0}
-          onChange={(e) => updateField("balanceCredit", Number(e.target.value))}
-        />
-      </AccountItemRow>
-    ),
     "Properties": (
       <AccountItemRow name="Properties" labelKey="user:Properties" block>
         <MapTable
@@ -711,39 +663,6 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
           keyWidth={240}
         />
       </AccountItemRow>
-    ),
-    "Balance": (
-      <AccountItemRow name="Balance" labelKey="user:Balance">
-        <Input
-          type="number"
-          step="0.01"
-          value={user.balance ?? 0}
-          onChange={(e) => updateField("balance", Number(e.target.value))}
-        />
-      </AccountItemRow>
-    ),
-    "Balance currency": (
-      <AccountItemRow name="Balance currency" labelKey="organization:Balance currency">
-        <SearchableSelect
-          value={user.balanceCurrency || "USD"}
-          onChange={(v) => updateField("balanceCurrency", v)}
-          options={(Setting.CurrencyOptions as any[]).map((item) => ({
-            value: item.id,
-            label: Setting.getCurrencyWithFlag(item.id),
-          }))}
-        />
-      </AccountItemRow>
-    ),
-    "Cart": (
-      <AccountItemRow name="Cart" labelKey="general:Cart" block>
-        <CartTable cart={user.cart ?? []} />
-      </AccountItemRow>
-    ),
-    "Transactions": (
-      <AccountItemRow name="Transactions" labelKey="general:Transactions" block>
-        <TransactionTable transactions={transactions} />
-      </AccountItemRow>
-
     ),
     "Password": (
       <AccountItemRow name="Password" labelKey="general:Password">
@@ -780,7 +699,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
             userName={userName}
             organization={userOrganization}
             account={account}
-            disabled={(!isAdmin && !isSelf) || (isDelegated && !canDelegated(account, "passwords"))}
+            disabled={!isAdmin && !isSelf}
             onPasswordUpdated={() => updateField("needUpdatePassword", false)}
           />
         )}
@@ -798,7 +717,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
       <AccountItemRow name="Is admin" labelKey="user:Is admin">
         <Switch
           checked={!!user.isAdmin}
-          disabled={!isLocalAdmin}
+          disabled={!isAdmin}
           onCheckedChange={(v) => updateField("isAdmin", v)}
         />
       </AccountItemRow>
@@ -965,25 +884,6 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
         </div>
       </AccountItemRow>
     ),
-    "WebAuthn credentials": (
-      <AccountItemRow name="WebAuthn credentials" labelKey="user:WebAuthn credentials" block>
-        <WebauthnCredentialTable
-          table={user.webauthnCredentials ?? []}
-          isSelf={isSelf}
-          onUpdateTable={(rows) => updateField("webauthnCredentials", rows)}
-          refresh={reload}
-        />
-      </AccountItemRow>
-    ),
-    "Face ID": (
-      <AccountItemRow name="Face ID" labelKey="user:Face IDs" block>
-        <FaceIdTable
-          table={user.faceIds ?? []}
-          account={account}
-          onUpdateTable={(rows) => updateField("faceIds", rows)}
-        />
-      </AccountItemRow>
-    ),
     "Last change password time": (
       <AccountItemRow name="Last change password time" labelKey="user:Last change password time">
         <Input value={Setting.getFormattedDate(user.lastChangePasswordTime) ?? ""} disabled />
@@ -1034,9 +934,9 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
                   ) : (
                     <Badge variant="secondary">{i18next.t("general:Disabled")}</Badge>
                   )}
-                  {/* an admin can turn on another user's email/SMS factor without
+                  {/* an admin can turn on another user's email factor without
                       their code; TOTP always needs the user's own authenticator */}
-                  {!item.enabled && !isSelf && isAdmin && item.mfaType !== TotpMfaType ? (
+                  {!item.enabled && !isSelf && isAdmin && item.mfaType === EmailMfaType ? (
                     <EnableMfaButton user={user} mfaType={item.mfaType} onSuccess={reload} />
                   ) : null}
                   {isSelf ? (
@@ -1051,7 +951,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
             )}
           </div>
           <div className="flex gap-2">
-            {mfaItems.some((item: any) => item.enabled) ? (
+            {mfaItems.some((item: any) => item.enabled) || user.preferredMfaType ? (
               <ConfirmButton
                 variant="destructive"
                 size="sm"
@@ -1163,7 +1063,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
     ),
     "Consents": (
       <AccountItemRow name="Consents" labelKey="consent:Consents" block>
-        <ConsentTable table={user.applicationScopes ?? []} onUpdateTable={reload} />
+        <ConsentTable userId={`${organizationName}/${userName}`} table={user.applicationScopes ?? []} onUpdateTable={reload} />
       </AccountItemRow>
     ),
   };
@@ -1184,7 +1084,11 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
   const visibleAccountItems = ((userOrganization?.accountItems ?? []) as any[]).filter((item) =>
     isAccountItemVisible(item, {isAdmin, isSelfOrAdmin, user}),
   );
-  const tabNames = Array.from(new Set(visibleAccountItems.map((item: any) => item.tab || ""))).sort((a, b) => {
+  const visibleNames = new Set<string>(
+    visibleAccountItems.length === 0 ? Object.keys(rows) : visibleAccountItems.map((item: any) => item.name),
+  );
+  const otherAccountItems = visibleAccountItems.filter((item: any) => !MAIN_ROWS.has(item.name));
+  const tabNames = Array.from(new Set(otherAccountItems.map((item: any) => item.tab || ""))).sort((a, b) => {
     // the unnamed tab always comes first
     if (a === "") {
       return -1;
@@ -1195,7 +1099,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
     return a.localeCompare(b);
   });
   const rowsOfTab = (tab: string) =>
-    visibleAccountItems
+    otherAccountItems
       .filter((item: any) => (item.tab || "") === tab)
       .map((item: any) => <React.Fragment key={item.name}>{rows[item.name]}</React.Fragment>);
   const tabValues = tabNames.map((tab) => tab || DEFAULT_TAB);
@@ -1209,7 +1113,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
         mode === "add" ? "user:New User" : isSelf ? "account:My Account" : getModeTitleKey("user:Edit User", mode),
       )} - ${user.displayName || user.name}`}
       mode={mode}
-      backTo={self ? "/" : "/users"}
+      backTo={self ? "/" : userListUrl}
       onSave={save}
       saving={saving}
     >
@@ -1229,40 +1133,56 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
         isSelfOrAdmin={isSelfOrAdmin}
         user={user}
       >
-        {visibleAccountItems.length === 0 ? (
-          // the organization configures no account items (or has not loaded yet);
-          // showing every row beats showing an empty form
-          <div className={formGridClass}>
-            {Object.entries(rows).map(([name, row]) => <React.Fragment key={name}>{row}</React.Fragment>)}
-          </div>
-        ) : tabNames.length <= 1 ? (
-          <div className={formGridClass}>
-            {rowsOfTab(tabNames[0] ?? "")}
-            {extraRows}
-          </div>
-        ) : (
-          <Tabs value={currentTab} onValueChange={selectTab}>
-            <TabsList className="mb-2 flex-wrap">
-              {tabNames.map((tab) => (
-                <TabsTrigger key={tab} value={tab || DEFAULT_TAB}>
-                  {tab === "" ? i18next.t("general:Default") : tab}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            {tabNames.map((tab) => (
-              <TabsContent key={tab} value={tab || DEFAULT_TAB} className={formGridClass}>
-                {rowsOfTab(tab)}
-                {tab === tabNames[0] ? extraRows : null}
-              </TabsContent>
-            ))}
-          </Tabs>
-        )}
+        {MAIN_SECTIONS.map(([titleKey, names]) => {
+          const shown = names.filter((name) => visibleNames.has(name));
+          return shown.length === 0 ? null : (
+            <section key={titleKey} className="mb-6">
+              <h3 className="mb-3 text-base font-semibold">{i18next.t(titleKey)}</h3>
+              <div className={formGridClass}>
+                {shown.map((name) => <React.Fragment key={name}>{rows[name]}</React.Fragment>)}
+              </div>
+            </section>
+          );
+        })}
+        <Collapsible className="border-t pt-4">
+          <CollapsibleTrigger className="group flex items-center gap-2 text-base font-semibold">
+            <ChevronRight className="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" />
+            {i18next.t("user:Other")}
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-4">
+            {visibleAccountItems.length === 0 ? (
+              // the organization configures no account items (or has not loaded yet);
+              // showing every row beats showing an empty form
+              <div className={formGridClass}>
+                {Object.entries(rows)
+                  .filter(([name]) => !MAIN_ROWS.has(name))
+                  .map(([name, row]) => <React.Fragment key={name}>{row}</React.Fragment>)}
+              </div>
+            ) : tabNames.length <= 1 ? (
+              <div className={formGridClass}>
+                {rowsOfTab(tabNames[0] ?? "")}
+                {extraRows}
+              </div>
+            ) : (
+              <Tabs value={currentTab} onValueChange={selectTab}>
+                <TabsList className="mb-2 flex-wrap">
+                  {tabNames.map((tab) => (
+                    <TabsTrigger key={tab} value={tab || DEFAULT_TAB}>
+                      {tab === "" ? i18next.t("general:Default") : tab}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {tabNames.map((tab) => (
+                  <TabsContent key={tab} value={tab || DEFAULT_TAB} className={formGridClass}>
+                    {rowsOfTab(tab)}
+                    {tab === tabNames[0] ? extraRows : null}
+                  </TabsContent>
+                ))}
+              </Tabs>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
       </AccountItemsProvider>
-      {isSelf ? (
-        <div className={formGridClass}>
-          <PersonalDataActions user={user} organization={userOrganization} />
-        </div>
-      ) : null}
     </EditPageShell>
   );
 }

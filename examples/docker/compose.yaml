@@ -1,0 +1,35 @@
+# Casdoor (Lean Foundry fork) with SQLite and automatic HTTPS.
+# Manual: https://leanfoundry.github.io/casdoor/manual.html
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${CASDOOR_DOMAIN:?set CASDOOR_DOMAIN in .env} --to casdoor:8000
+    volumes:
+      - caddy:/data
+    ports:
+      - "80:80"
+      - "443:443"
+
+  casdoor:
+    image: ghcr.io/leanfoundry/casdoor:latest
+    restart: unless-stopped
+    environment:
+      origin: https://${CASDOOR_DOMAIN}
+      driverName: sqlite
+      dataSourceName: file:/data/casdoor.db?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)
+      # Password of the first administrator, read only when the database is created.
+      initAdminPassword: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+    volumes:
+      - data:/data
+      - files:/files
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  caddy:
+  data:
+  files:

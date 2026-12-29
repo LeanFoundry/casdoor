@@ -176,25 +176,6 @@ func (c *ApiController) DeleteInvitation() {
 	c.ServeJSON()
 }
 
-// VerifyInvitation
-// @Title VerifyInvitation
-// @Tag Invitation API
-// @Description verify invitation
-// @Param   id     query    string  true        "The id ( owner/name ) of the invitation"
-// @Success 200 {object} controllers.Response The Response object
-// @router /verify-invitation [get]
-func (c *ApiController) VerifyInvitation() {
-	id := c.Ctx.Input.Query("id")
-
-	payment, attachInfo, err := object.VerifyInvitation(id)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	c.ResponseOk(payment, attachInfo)
-}
-
 // SendInvitation
 // @Title VerifyInvitation
 // @Tag Invitation API
@@ -235,14 +216,14 @@ func (c *ApiController) SendInvitation() {
 	}
 
 	var application *object.Application
-	if invitation.Application != "" {
+	if invitation.Application != "" && invitation.Application != "All" {
 		application, err = object.GetApplication(fmt.Sprintf("admin/%s-org-%s", invitation.Application, invitation.Owner))
 		if err != nil {
 			c.ResponseError(err.Error())
 			return
 		}
 	} else {
-		application, err = object.GetApplicationByOrganizationName(invitation.Owner)
+		application, err = object.GetDefaultApplication(util.GetId("admin", invitation.Owner))
 		if err != nil {
 			c.ResponseError(err.Error())
 			return

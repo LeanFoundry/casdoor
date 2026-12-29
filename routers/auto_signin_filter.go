@@ -16,7 +16,6 @@ package routers
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/beego/beego/v2/server/web/context"
@@ -29,60 +28,30 @@ func AutoSigninFilter(ctx *context.Context) {
 	if strings.HasPrefix(urlPath, "/api/login/oauth/access_token") {
 		return
 	}
-	// The RFC 7591/7592 DCR endpoints authenticate themselves: the bearer value is the
-	// application's "registration_access_token", which is not a row in the "token" table.
-	if strings.HasPrefix(urlPath, "/api/oauth/register") {
-		return
-	}
-	// ApiFilter answers 405 to the other methods of the MCP server before any credential is checked
-	if urlPath == "/api/mcp" && ctx.Request.Method != http.MethodPost {
-		return
-	}
 	//if getSessionUser(ctx) != "" {
 	//	return
 	//}
 
-	// GET parameter like "/page?access_token=123" or
-	// HTTP Bearer token like "Authorization: Bearer 123"
+	// GET parameter like "/api/userinfo?access_token=123" or HTTP Bearer token like "Authorization: Bearer 123".
+	// Both count for this request only: a link with a token must not sign the browser in
 	accessToken := ctx.Input.Query("accessToken")
 	if accessToken == "" {
 		accessToken = ctx.Input.Query("access_token")
 	}
 	if accessToken == "" {
 		accessToken = parseBearerToken(ctx)
-		if accessToken != "" {
-			skipSessionPersistence(ctx)
-		}
-		// "Authorization: Bearer <accessKey>:<accessSecret>" for the agent platforms that call the MCP gateway with a fixed key
-		if accessKey, accessSecret, ok := strings.Cut(accessToken, ":"); ok && strings.HasPrefix(urlPath, "/api/server/") {
-			userId, err := getUsernameByKeyPair(accessKey, accessSecret)
-			if err != nil {
-				denyMcpRequest(ctx, err.Error(), true)
-				return
-			}
-			if userId != "" {
-				setSessionUser(ctx, userId)
-				return
-			}
-		}
 	}
 
 	if accessToken != "" {
+		skipSessionPersistence(ctx)
 		token, err := object.GetTokenByAccessToken(accessToken)
 		if err != nil {
 			responseError(ctx, err.Error())
 			return
 		}
 
-		// an ID-JAG is a grant to be redeemed at another authorization server, not an access token
-		if token == nil || token.TokenType == "ID-JAG" {
+		if token == nil {
 			responseInvalidToken(ctx, nil, "invalid_token", "Access token doesn't exist in database")
-			return
-		}
-
-		// RFC 8707: a token bound to a resource works only for that resource
-		if strings.HasPrefix(urlPath, "/api/server/") && token.Resource != "" && strings.TrimSuffix(token.Resource, "/") != object.GetServerProxyUrl(ctx.Request.Host, ctx.Input.Param(":owner"), ctx.Input.Param(":name")) {
-			responseInvalidToken(ctx, token, "invalid_token", "The access token is for another resource")
 			return
 		}
 
@@ -103,23 +72,10 @@ func AutoSigninFilter(ctx *context.Context) {
 			return
 		}
 
-		// Validate DPoP proof for DPoP-bound tokens (RFC 9449).
+		// a token bound to a DPoP key before DPoP was removed can't prove possession any more
 		if token.TokenType == "DPoP" {
-			dpopProof := ctx.Request.Header.Get("DPoP")
-			if dpopProof == "" {
-				responseInvalidToken(ctx, token, "invalid_dpop_proof", "DPoP proof header required for DPoP-bound access token")
-				return
-			}
-			htu := object.GetDPoPHtu(ctx.Request.Host, ctx.Request.URL.Path)
-			jkt, dpopErr := object.ValidateDPoPProof(dpopProof, ctx.Request.Method, htu, accessToken)
-			if dpopErr != nil {
-				responseInvalidToken(ctx, token, "invalid_dpop_proof", fmt.Sprintf("DPoP proof validation failed: %s", dpopErr.Error()))
-				return
-			}
-			if jkt != token.DPoPJkt {
-				responseInvalidToken(ctx, token, "invalid_token", "DPoP proof key binding mismatch")
-				return
-			}
+			responseInvalidToken(ctx, token, "invalid_token", "DPoP-bound access tokens are not supported")
+			return
 		}
 
 		application, err := object.GetApplicationByUserId(fmt.Sprintf("app/%s", token.Application))
@@ -173,34 +129,4 @@ func AutoSigninFilter(ctx *context.Context) {
 		setSessionUser(ctx, userId)
 		return
 	}
-
-	// "/page?username=built-in/admin&password=123"
-	userId = ctx.Input.Query("username")
-	password := ctx.Input.Query("password")
-	if userId != "" && password != "" && ctx.Input.Query("grant_type") == "" {
-		err = checkUserPasswordWithoutMfa(userId, password, util.GetClientIpFromRequest(ctx.Request), getAcceptLanguage(ctx))
-		if err != nil {
-			responseError(ctx, err.Error())
-			return
-		}
-
-		setSessionUser(ctx, userId)
-	}
-}
-
-func checkUserPasswordWithoutMfa(userId string, password string, clientIp string, lang string) error {
-	owner, name, err := util.GetOwnerAndNameFromIdWithError(userId)
-	if err != nil {
-		return err
-	}
-
-	user, err := object.CheckUserPassword(owner, name, password, lang)
-	if err != nil {
-		return err
-	}
-
-	if user.IsMfaEnabled() {
-		return fmt.Errorf("the user: %s has MFA enabled and cannot sign in with a password in the URL", userId)
-	}
-	return object.CheckPasswordOnlySignin(user, clientIp, lang)
 }

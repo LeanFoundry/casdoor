@@ -25,9 +25,6 @@ import (
 	"github.com/beego/beego/v2/server/web"
 )
 
-//go:embed waf.conf
-var WafConf string
-
 func init() {
 	// this array contains the beego configuration items that may be modified via env
 	presetConfigItems := []string{"httpport", "appname"}
@@ -131,14 +128,6 @@ func IsDemoMode() bool {
 
 func IsDemoDatabase() bool {
 	return GetConfigString("dbName") == "casdoor_demo"
-}
-
-func GetConfigBatchSize() int {
-	res, err := strconv.Atoi(GetConfigString("batchSize"))
-	if err != nil {
-		res = 100
-	}
-	return res
 }
 
 // GetBasePath returns the path prefix Casdoor is served under behind a reverse proxy, like "/casdoor", or "" at the root

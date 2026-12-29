@@ -24,6 +24,7 @@ import (
 	"github.com/casdoor/casdoor/util"
 	"github.com/xorm-io/builder"
 	"github.com/xorm-io/core"
+	"github.com/xorm-io/xorm"
 )
 
 type Group struct {
@@ -74,16 +75,6 @@ func GetGroups(owner string) ([]*Group, error) {
 	return groups, nil
 }
 
-func GetGlobalGroups() ([]*Group, error) {
-	groups := []*Group{}
-	err := ormer.Engine.Desc("created_time").Find(&groups)
-	if err != nil {
-		return nil, err
-	}
-
-	return groups, nil
-}
-
 func GetPaginationGroups(owner string, offset, limit int, field, value, sortField, sortOrder string) ([]*Group, error) {
 	groups := []*Group{}
 	session := GetSession(owner, offset, limit, field, value, sortField, sortOrder)
@@ -92,21 +83,6 @@ func GetPaginationGroups(owner string, offset, limit int, field, value, sortFiel
 		return nil, err
 	}
 
-	return groups, nil
-}
-
-func GetGroupCountWithFilter(owner string, cond builder.Cond) (int64, error) {
-	session := GetSession(owner, -1, -1, "", "", "", "")
-	return session.And(cond).Count(&Group{})
-}
-
-func GetPaginationGroupsWithFilter(owner string, offset, limit int, cond builder.Cond) ([]*Group, error) {
-	groups := []*Group{}
-	session := GetSession(owner, offset, limit, "", "", "", "")
-	err := session.And(cond).Find(&groups)
-	if err != nil {
-		return nil, err
-	}
 	return groups, nil
 }
 
@@ -205,11 +181,18 @@ func UpdateGroup(id string, group *Group, isGlobalAdmin bool, lang string) (bool
 		return false, err
 	}
 
+	err = checkGroupParent(group, name)
+	if err != nil {
+		return false, err
+	}
+
 	if name != group.Name {
-		err := GroupChangeTrigger(owner, name, group.Name)
+		// the group row is updated in the same transaction as its references
+		err = GroupChangeTrigger(owner, name, group)
 		if err != nil {
 			return false, err
 		}
+		return true, nil
 	}
 
 	affected, err := ormer.Engine.ID(core.PK{owner, name}).AllCols().Update(group)
@@ -222,6 +205,11 @@ func UpdateGroup(id string, group *Group, isGlobalAdmin bool, lang string) (bool
 
 func AddGroup(group *Group) (bool, error) {
 	err := checkGroupName(group.Name)
+	if err != nil {
+		return false, err
+	}
+
+	err = checkGroupParent(group, group.Name)
 	if err != nil {
 		return false, err
 	}
@@ -243,41 +231,6 @@ func AddGroups(groups []*Group) (bool, error) {
 		return false, err
 	}
 	return affected != 0, nil
-}
-
-func AddGroupsInBatch(groups []*Group) (bool, error) {
-	if len(groups) == 0 {
-		return false, nil
-	}
-
-	session := ormer.Engine.NewSession()
-	defer session.Close()
-	err := session.Begin()
-	if err != nil {
-		return false, err
-	}
-
-	for _, group := range groups {
-		err = checkGroupName(group.Name)
-		if err != nil {
-			return false, err
-		}
-
-		affected, err := session.Insert(group)
-		if err != nil {
-			return false, err
-		}
-		if affected == 0 {
-			return false, nil
-		}
-	}
-
-	err = session.Commit()
-	if err != nil {
-		return false, err
-	}
-
-	return true, nil
 }
 
 func deleteGroup(group *Group) (bool, error) {
@@ -307,7 +260,38 @@ func DeleteGroup(group *Group) (bool, error) {
 		return false, errors.New("group has users")
 	}
 
-	return deleteGroup(group)
+	return deleteGroupAndReferences(group)
+}
+
+// deleteGroupAndReferences also takes the group out of everything that names it, a later group of the same name
+// would inherit that
+func deleteGroupAndReferences(group *Group) (bool, error) {
+	session := ormer.Engine.NewSession()
+	defer session.Close()
+
+	if err := session.Begin(); err != nil {
+		return false, err
+	}
+
+	affected, err := session.ID(core.PK{group.Owner, group.Name}).Delete(&Group{})
+	if err != nil {
+		return false, err
+	}
+	if affected == 0 {
+		return false, nil
+	}
+
+	oldPermissions, newPermissions, err := renameGroupReferences(session, group.GetId(), "")
+	if err != nil {
+		return false, err
+	}
+
+	if err = session.Commit(); err != nil {
+		return false, err
+	}
+
+	// the policies are written through their own connection, after the transaction
+	return true, updatePermissionsPolicies(oldPermissions, newPermissions)
 }
 
 func checkGroupName(name string) error {
@@ -323,6 +307,34 @@ func checkGroupName(name string) error {
 	}
 	if exist {
 		return errors.New("group name can't be same as the organization name")
+	}
+	return nil
+}
+
+// checkGroupParent rejects a parent that is the group itself or one of its subgroups, and derives
+// IsTopGroup from the parent. oldName is the name the group is stored under.
+func checkGroupParent(group *Group, oldName string) error {
+	if group.ParentId == "" || group.ParentId == group.Owner {
+		group.IsTopGroup = true
+		return nil
+	}
+
+	visited := map[string]bool{}
+	for parentId := group.ParentId; parentId != group.Owner && !visited[parentId]; {
+		if parentId == group.Name || parentId == oldName {
+			return fmt.Errorf("the group: %s can't be a subgroup of itself or of its own subgroup", group.Name)
+		}
+		visited[parentId] = true
+
+		parent, err := getGroup(group.Owner, parentId)
+		if err != nil {
+			return err
+		}
+		if parent == nil {
+			break
+		}
+		group.IsTopGroup = false
+		parentId = parent.ParentId
 	}
 	return nil
 }
@@ -371,7 +383,7 @@ func GetGroupUserCount(groupId string, field, value string) (int64, error) {
 		session := ormer.Engine.Table(tableNamePrefix+"user").
 			Where("owner = ?", owner).In("name", names)
 		if util.FilterField(field) {
-			session = session.And(fmt.Sprintf("user.%s like ?", util.CamelToSnakeCase(field)), "%"+value+"%")
+			session = session.And(fmt.Sprintf("%s like ?", util.CamelToSnakeCase(field)), "%"+value+"%")
 		}
 		return session.Count()
 	}
@@ -398,7 +410,7 @@ func GetPaginationGroupUsers(groupId string, offset, limit int, field, value, so
 	}
 
 	if field != "" && value != "" && util.FilterField(field) {
-		session = session.And(fmt.Sprintf("%s.%s like ?", prefixedUserTable, util.CamelToSnakeCase(field)), "%"+value+"%")
+		session = session.And(fmt.Sprintf("%s like ?", util.CamelToSnakeCase(field)), "%"+value+"%")
 	}
 
 	if sortField == "" || sortOrder == "" || !util.FilterField(sortField) {
@@ -436,11 +448,6 @@ func GetGroupUsers(groupId string) ([]*User, error) {
 		return nil, err
 	}
 	return users, nil
-}
-
-func GetGroupUsersWithoutError(groupId string) []*User {
-	users, _ := GetGroupUsers(groupId)
-	return users
 }
 
 func ExtendGroupWithUsers(group *Group) error {
@@ -482,7 +489,8 @@ func ExtendGroupsWithUsers(groups []*Group) error {
 	return nil
 }
 
-func GroupChangeTrigger(owner string, oldName string, newName string) error {
+func GroupChangeTrigger(owner string, oldName string, group *Group) error {
+	newName := group.Name
 	session := ormer.Engine.NewSession()
 	defer session.Close()
 	err := session.Begin()
@@ -493,6 +501,12 @@ func GroupChangeTrigger(owner string, oldName string, newName string) error {
 	oldGroupId := util.GetId(owner, oldName)
 	newGroupId := util.GetId(owner, newName)
 
+	// first, so that a name which is taken fails before any reference moves to it
+	_, err = session.ID(core.PK{owner, oldName}).AllCols().Update(group)
+	if err != nil {
+		return err
+	}
+
 	users := []*User{}
 	err = session.Where("owner = ?", owner).And(builder.Like{"`groups`", oldGroupId}).Find(&users)
 	if err != nil {
@@ -501,11 +515,7 @@ func GroupChangeTrigger(owner string, oldName string, newName string) error {
 
 	for _, user := range users {
 		user.Groups = util.ReplaceVal(user.Groups, oldGroupId, newGroupId)
-		_, err := updateUser(user.GetId(), user, []string{"groups"})
-		if err != nil {
-			return err
-		}
-		_, err = userEnforcer.UpdateGroupsForUser(user.GetId(), user.Groups)
+		_, err := session.ID(core.PK{user.Owner, user.Name}).Cols("groups").Update(user)
 		if err != nil {
 			return err
 		}
@@ -524,22 +534,102 @@ func GroupChangeTrigger(owner string, oldName string, newName string) error {
 		}
 	}
 
-	subscriptions := []*Subscription{}
-	err = session.Where("owner = ?", owner).And(fmt.Sprintf("%s = ?", quoteColumn("group")), oldName).Find(&subscriptions)
+	oldPermissions, newPermissions, err := renameGroupReferences(session, oldGroupId, newGroupId)
 	if err != nil {
 		return err
-	}
-	for _, subscription := range subscriptions {
-		subscription.Group = newName
-		_, err := session.ID(core.PK{subscription.Owner, subscription.Name}).Cols("group").Update(subscription)
-		if err != nil {
-			return err
-		}
 	}
 
 	err = session.Commit()
 	if err != nil {
 		return err
 	}
-	return nil
+
+	// the group bindings are written through their own connection, which SQLite blocks until the commit
+	for _, user := range users {
+		_, err = userEnforcer.UpdateGroupsForUser(user.GetId(), user.Groups)
+		if err != nil {
+			return err
+		}
+	}
+	return updatePermissionsPolicies(oldPermissions, newPermissions)
+}
+
+// renameGroupReferences moves everything that names the group to its new ID, or takes it out when newId is "",
+// and returns the changed permissions as they were and as they are now, for their policies
+func renameGroupReferences(session *xorm.Session, oldId string, newId string) ([]*Permission, []*Permission, error) {
+	replace := func(ids []string) []string {
+		if newId == "" {
+			return util.DeleteVal(ids, oldId)
+		}
+		return util.ReplaceVal(ids, oldId, newId)
+	}
+
+	roles := []*Role{}
+	if err := session.Find(&roles); err != nil {
+		return nil, nil, err
+	}
+	for _, role := range roles {
+		if !util.InSlice(role.Groups, oldId) {
+			continue
+		}
+		role.Groups = replace(role.Groups)
+		if _, err := session.ID(core.PK{role.Owner, role.Name}).Cols("groups").Update(role); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	permissions := []*Permission{}
+	if err := session.Find(&permissions); err != nil {
+		return nil, nil, err
+	}
+	oldPermissions := []*Permission{}
+	newPermissions := []*Permission{}
+	for _, permission := range permissions {
+		if !util.InSlice(permission.Groups, oldId) {
+			continue
+		}
+		oldPermission := *permission
+		permission.Groups = replace(permission.Groups)
+		if _, err := session.ID(core.PK{permission.Owner, permission.Name}).Cols("groups").Update(permission); err != nil {
+			return nil, nil, err
+		}
+		oldPermissions = append(oldPermissions, &oldPermission)
+		newPermissions = append(newPermissions, permission)
+	}
+
+	applications := []*Application{}
+	if err := session.Find(&applications); err != nil {
+		return nil, nil, err
+	}
+	for _, application := range applications {
+		columns := []string{}
+		if application.DefaultGroup == oldId {
+			application.DefaultGroup = newId
+			columns = append(columns, "default_group")
+		}
+		if util.InSlice(application.ExternalGroups, oldId) {
+			application.ExternalGroups = replace(application.ExternalGroups)
+			columns = append(columns, "external_groups")
+		}
+		for _, providerItem := range application.Providers {
+			if providerItem.SignupGroup == oldId {
+				providerItem.SignupGroup = newId
+				if !util.InSlice(columns, "providers") {
+					columns = append(columns, "providers")
+				}
+			}
+		}
+		if len(columns) == 0 {
+			continue
+		}
+		if _, err := session.ID(core.PK{application.Owner, application.Name}).Cols(columns...).Update(application); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	if _, err := session.Where("signup_group = ?", oldId).Cols("signup_group").Update(&Invitation{SignupGroup: newId}); err != nil {
+		return nil, nil, err
+	}
+
+	return oldPermissions, newPermissions, nil
 }

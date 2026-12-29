@@ -15,16 +15,12 @@
 package util
 
 import (
-	"errors"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
 	"time"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/mem"
@@ -154,88 +150,6 @@ func GetSystemInfo() (*SystemInfo, error) {
 		NetworkSent:  networkSent,
 		NetworkRecv:  networkRecv,
 		NetworkTotal: networkTotal,
-	}
-	return res, nil
-}
-
-// GetVersionInfo get git current commit and repo release version
-func GetVersionInfo() (*VersionInfo, error) {
-	res := &VersionInfo{
-		Version:      "",
-		CommitId:     "",
-		CommitOffset: -1,
-	}
-
-	_, filename, _, _ := runtime.Caller(0)
-	rootPath := path.Dir(path.Dir(filename))
-	r, err := git.PlainOpen(rootPath)
-	if err != nil {
-		return res, err
-	}
-	ref, err := r.Head()
-	if err != nil {
-		return res, err
-	}
-	tags, err := r.Tags()
-	if err != nil {
-		return res, err
-	}
-	tagMap := make(map[plumbing.Hash]string)
-	err = tags.ForEach(func(t *plumbing.Reference) error {
-		// This technique should work for both lightweight and annotated tags.
-		revHash, err := r.ResolveRevision(plumbing.Revision(t.Name()))
-		if err != nil {
-			// A shallow clone can hold a tag whose target object was never
-			// fetched. Skip it rather than failing the whole lookup.
-			if errors.Is(err, plumbing.ErrObjectNotFound) {
-				return nil
-			}
-			return err
-		}
-		tagMap[*revHash] = t.Name().Short()
-		return nil
-	})
-	if err != nil {
-		return res, err
-	}
-
-	cIter, err := r.Log(&git.LogOptions{From: ref.Hash()})
-	if err != nil {
-		return res, err
-	}
-
-	defer cIter.Close()
-
-	commitOffset := 0
-	version := ""
-	// iterates over the commits
-	for {
-		c, err := cIter.Next()
-		if err != nil {
-			// The parents of a shallow clone's boundary commit are not in the
-			// object database, so walk as far as the history actually goes
-			// instead of reporting the truncation as a failure.
-			if errors.Is(err, io.EOF) || errors.Is(err, plumbing.ErrObjectNotFound) {
-				break
-			}
-			return res, err
-		}
-
-		tag, ok := tagMap[c.Hash]
-		if ok {
-			if version == "" {
-				version = tag
-			}
-		}
-		if version == "" {
-			commitOffset++
-		}
-	}
-
-	res = &VersionInfo{
-		Version:      version,
-		CommitId:     ref.Hash().String(),
-		CommitOffset: commitOffset,
 	}
 	return res, nil
 }

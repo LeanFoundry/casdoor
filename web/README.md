@@ -6,7 +6,7 @@ started as a port of the Ant Design console, which is kept for reference at
 over the same REST endpoints.
 
 ```
-Vite 5 · React 19 · TypeScript · Tailwind CSS 3 · shadcn/ui (Radix) · react-router 6 · i18next · reactflow
+Vite 5 · React 19 · TypeScript · Tailwind CSS 3 · shadcn/ui (Radix) · react-router 6 · i18next
 ```
 
 ## Getting started
@@ -45,20 +45,14 @@ The suite signs in as `admin` / `123` and only reads: every "Add" it presses
 hands the new object to the edit page through the router state, which is not
 POSTed until the user saves, so no rows are created.
 
-Three kinds of spec, because they catch different things:
+Two kinds of spec open an edit page, because they catch different things:
 
-- `console-pages.cy.js` sweeps every list page and every "Add" edit page. It is
-  broad but works from `pages/defaults.ts`, where optional fields are still
-  `undefined`.
+- Specs such as `adapter` and `providers`, for lists Casdoor doesn't seed, press
+  "Add". The page then works from `pages/defaults.ts`, where optional fields are
+  still `undefined`.
 - The per-feature specs (`application`, `certs`, `user`, ...) open the **first
   real row** of a list, so the edit page meets values the backend actually
   stores — which is how the `ipWhitelist` and `scopes` mis-bindings surfaced.
-- `entry-viewers`, `map-fields`, `edit-page-details`, `mfa-signin`,
-  `mfa-notification`, `callback-mfa`, `lightweight-callback`, `list-columns`,
-  `list-filters`, `view-mode`, `page-actions`, `signup-validation`,
-  `login-page`, `application-tables` and `misc-parity` stub the relevant endpoint with `cy.intercept`, for the states a
-  real database rarely holds — an OpenClaw session, a plan-created invitation, an account with two MFA
-  factors, a provider login that comes back asking for one, a non-admin account.
 
 `DataTable` puts `data-column="<dataIndex>"` on each header cell, which is how a
 spec reaches one column's sort, search or filter control; an open filter menu is
@@ -77,9 +71,9 @@ Two things worth knowing when writing a spec:
 ### Serving it from the Go backend
 
 `routers/static_filter.go` serves `web/build`, which `yarn build` produces here.
-`public/` carries the two standalone scripts `routers/lightweight_auth_filter.go`
-serves (`AuthCallbackHandler.js`, `ProviderHintRedirect.js`); Vite copies them to
-the build root, so a Docker image gets them without needing `public/` at runtime.
+`public/` carries the standalone script `routers/lightweight_auth_filter.go`
+serves (`AuthCallbackHandler.js`); Vite copies it to the build root, so a Docker
+image gets it without needing `public/` at runtime.
 
 ## How it maps to `../web-old`
 
@@ -87,8 +81,8 @@ the build root, so a Docker image gets them without needing `public/` at runtime
 | --- | --- |
 | `src/backend/*.js` | `src/backend/*.ts` — same functions, same endpoints, `any`-typed params |
 | `src/Setting.js` | `src/lib/setting.tsx` — the pure logic is ported verbatim; antd renderers replaced |
-| `src/auth/Util.js`, `Provider.js`, `Obfuscator.js` | `src/auth/*.ts` — ported verbatim (PKCE, OAuth/CAS/SAML query handling) |
-| `src/locales/**` | copied from the antd console, same 11 bundled languages, plus 9 strings for rows it does not render |
+| `src/auth/Util.js`, `Provider.js`, `Obfuscator.js` | `src/auth/*.ts` — ported verbatim (PKCE, OAuth/SAML query handling) |
+| `src/locales/**` | `src/locales/en` only, trimmed to the strings this frontend references; there is no language switcher |
 | `BaseListPage` | `components/crud/CrudListPage` + `hooks/use-table-data` |
 | antd `<Table>` | `components/crud/DataTable` (server-side paging, per-column search, sort, filter menus) |
 | a column's `render` that only wraps the cell in a link | `ColumnDef.link` / `linkExternal`, which keeps the search highlight inside the link |
@@ -100,8 +94,6 @@ the build root, so a Docker image gets them without needing `public/` at runtime
 | `table/*.js` sub-tables | `components/crud/EditableTable` |
 | antd `<Descriptions bordered>` | `components/common/DescriptionList` |
 | antd `<Drawer>` | `components/ui/sheet` |
-| `OpenClawSessionGraphUtils.js` | `lib/openclaw-graph.ts` — same layout, still `reactflow` |
-| trace helpers inside `EntryMessageViewer.js` | `lib/otlp-trace.ts` |
 
 Behaviour deliberately preserved: the `newXxx()` default objects
 (`src/pages/defaults.ts`), the "add" flow (list page hands the object to the edit
@@ -111,10 +103,9 @@ selector broadcasting `storageOrganizationChanged`, and the sign-in payloads
 
 ## What is covered
 
-**Authentication** — sign in (self / OAuth authorize / CAS / SAML / device code),
+**Authentication** — sign in (self / OAuth authorize / SAML / device code),
 sign up from `signupItems`, forgot password, `/callback` (OAuth, OIDC, SAML POST
-binding, CAS, Telegram, Steam), MFA second factor + recovery
-code, consent, prompt, result.
+binding), MFA second factor + recovery code, consent, prompt, result.
 
 The sign-in page honours `orgChoiceMode`, so an application can ask which
 organization the visitor belongs to first; a visitor already signed in to that
@@ -125,20 +116,17 @@ in Casdoor's own wording rather than the browser's.
 
 **Captcha** — the full rule handling of the antd frontend (`Never` / `Always` /
 `Dynamic` / `Internet-Only`), as a dialog or inline in the sign-in form, for both
-sign-in/sign-up and the "Get Code" button. Default (image), reCAPTCHA v2/v3,
-hCaptcha, Aliyun, GEETEST and Cloudflare Turnstile all mount through the same
-`CaptchaWidget` port, so the tokens the backend validates are unchanged.
+sign-in/sign-up and the "Get Code" button. Default (image), Cloudflare
+Turnstile and ALTCHA all mount through the same `CaptchaWidget` port, so the tokens the backend validates are unchanged.
 
 **MFA** — `/mfa/setup` is a three-step wizard (verify password → verify the
-factor → enable + recovery code) covering SMS, email, TOTP (QR + secret), RADIUS
-and push. An organization that marks a factor `Required` redirects the user there
+factor → enable + recovery code) covering email and TOTP (QR + secret). An organization that marks a factor `Required` redirects the user there
 right after sign-in, and the user page can set the preferred factor or remove
 MFA.
 
 At sign-in the second factor opens on the factor the user marked preferred and
 offers the others as links; each one asks for what it actually needs (a "Get
-Code" field for SMS/email, an authenticator code, the code from a push
-notification, or the RADIUS password), and a recovery code always works instead.
+Code" field for email, or an authenticator code), and a recovery code always works instead.
 The same panel appears on `/callback` and `/callback/saml`, because a provider's
 authorization code is single-use — sending the user back to `/login` would drop
 the pending sign-in.
@@ -154,9 +142,9 @@ rather than spending the single-use code again, and ignores a payload whose
 straight to that provider, which is what happens when the static redirect page
 is unavailable or hands the request back.
 
-The application edit page keeps the antd page's own shape: the same eight tabs
-(Basic, Authentication, OIDC/OAuth, SAML, Providers, UI Customization, Security,
-Reverse Proxy) holding the same fields, the open one kept in the URL hash, and
+The application edit page keeps the antd page's own shape: the same tabs
+(Basic, Authentication, OIDC/OAuth, SAML, Providers, UI Customization, Security),
+minus Reverse Proxy, holding the same fields, the open one kept in the URL hash, and
 the "Menu mode" switch that lays those tabs across the top or down the side.
 
 The application and organization edit pages carry the same sub-tables the antd
@@ -174,32 +162,22 @@ two-level "category → type" menu. A read the backend refuses with "Unauthorize
 operation" replaces the page with the 403 `UnauthorizedPage`, as `BaseListPage`
 did, rather than showing an empty table; the same check drives the read-only
 demo site's "go to the writable demo" prompt in `lib/fetch-filter.ts`. Stored
-enum values (ticket and subscription states, permission
-actions and effects, coupon discount types, ...) render as translated badges from
-one map per enum in `lib/enum-labels.tsx`, and the billing objects (coupons,
-orders, payments, plans, pricings, products, subscriptions) open read-only for
-anyone who is not a local admin — "View" instead of "Edit", no Add, no Delete, a
-locked form and no Save. Edit pages title themselves "New X" / "View X" /
+enum values (invitation and key states, permission actions and effects, ...)
+render as translated badges from one map per enum in `lib/enum-labels.tsx`. Edit pages title themselves "New X" / "View X" /
 "Edit X" after their mode.
 
 The per-page actions are there too: duplicating an application, uploading the
-Terms of Use HTML, resetting the footer HTML, previewing a webhook's payload,
-copying a pricing page URL, the "Test buy page" link, the save-time checks on
-permissions and products, the block on deleting a group that still has
-subgroups, "Show all" on the group tree, and the LDAP sync page's synced /
-unsynced marks, group ids and per-user results. A record opens in a drawer with
+Terms of Use HTML, resetting the footer HTML, the save-time checks on
+permissions, the block on deleting a group that still has subgroups, and
+"Show all" on the group tree. A record opens in a drawer with
 its whole response and object, because the row is far too wide to read in the
-table; a payment links to its result page; a transaction can be a "Recharge",
-which is POSTed before the edit page opens it under that title; and a Client IP
+table, and a Client IP
 links to db-ip.com, as in the antd tables.
 
 Dashboard, apps, shortcuts, my account, system info, breadcrumbs,
 and list + edit pages for: organizations, users, groups (incl. tree), invitations,
 applications, providers, resources, certs, keys, roles, permissions, models,
-adapters, enforcers, agents, MCP servers, entries, sites, rules, sessions,
-records, tokens, verifications, products, coupons, orders, payments, plans,
-pricings, subscriptions, transactions, forms, syncers, webhooks, webhook events,
-tickets, LDAP (edit + sync).
+adapters, enforcers, sessions, records, tokens, verifications.
 
 **Branding** — the console takes its tab title and favicon from the signed-in
 user's organization, brands the sidebar with that organization's logo (its
@@ -207,8 +185,8 @@ user's organization, brands the sidebar with that organization's logo (its
 console and the sign-in pages close with the Casdoor wordmark rather than the
 word — the same footer image the antd frontend renders, and the one
 `Setting.getDefaultFooterContent()` writes into an application's `footerHtml`.
-`index.html` ships the `https://cdn.casbin.org/img/favicon.png` literal that
-`routers/static_filter.go` rewrites, so the first paint is branded too.
+`index.html` ships the `/favicon.svg` literal that `routers/branding.go`
+rewrites, so the first paint is branded too.
 
 **Organization branding** — the sign-in pages apply the organization/application
 `themeData` to the shadcn CSS variables, set the tab title and favicon, inject
@@ -219,11 +197,7 @@ word — the same footer image the antd frontend renders, and the one
 
 **Organization menus** — `navItems` / `userNavItems` hide navbar entries (and
 collapse the sidebar into a flat list once few enough are left), and
-`widgetItems` hides the header's theme, language and tour buttons.
-
-**Bulk import** — "Download template" and "Upload (.xlsx)" on the user, group,
-role and permission list pages, posting to `upload-users` / `upload-groups` /
-`upload-roles` / `upload-permissions`.
+`widgetItems` hides the header's theme and tour buttons.
 
 **Theme** — the organization/application `themeData` editor covers the same four
 values the antd one did (theme preset, primary colour, border radius, compact),
@@ -234,14 +208,6 @@ The navbar and widget item pickers are checkable trees (`CheckboxTree`) with
 antd's check semantics, so the stored `navItems` / `userNavItems` / `widgetItems`
 are byte-compatible with the antd frontend.
 
-**Entry viewers** — an entry renders with a viewer chosen by what produced it:
-the SELinux audit fields of a `SELinux Log` provider, the spans of an OTLP
-`trace` message (with a per-span drawer), or the OpenClaw session graph — a
-react-flow tree with a node drawer that pairs each tool call with its result,
-fullscreen, and a link to the raw JSONL transcript at
-`/entries/:organizationName/:entryName/transcript`. The list page's message cell
-opens the same viewer in a popover.
-
 **MFA reminders** — after sign-in, an organization that marks an MFA item
 `Prompted` gets a toast recommending it, with "Later" and "Go to enable"; one
 marked `Required` gets a warning and the redirect to `/mfa/setup`.
@@ -250,15 +216,17 @@ marked `Required` gets a warning and the redirect to `/mfa/setup`.
 
 - **Web3** (MetaMask / Web3-Onboard): the whole `Web3` provider category was
   removed from Casdoor, backend included.
+- **Everything outside an IdP**: billing (products, payments, plans, ...), AI
+  agents and MCP, gateway sites and WAF rules, syncers, webhooks, forms,
+  tickets, LDAP / RADIUS / Kerberos, CAS, Face ID, SMS and push MFA, xlsx bulk
+  import, the marketplace, the in-place upgrade, and every locale but English.
+  OAuth providers are limited to Google, Azure AD, OIDC and Custom.
 
 ## Still to do
 
-- **i18n**: nine strings this frontend adds (`form:New Form`,
-  `organization:Token retention days`, `provider:Advanced`, ...) are English in
-  all ten non-English locales.
 - **i18n plumbing**: `i18n/generate.go` now walks this directory's `.ts`/`.tsx`
-  sources, but the generator has not been re-run against them, so the catalogs
-  are still the ones the antd console produced.
+  sources, but the generator has not been re-run against them; the English
+  catalog was pruned by hand.
 
 ## Adding a page
 

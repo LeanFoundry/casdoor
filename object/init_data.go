@@ -18,11 +18,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
+	"github.com/beego/beego/v2/core/logs"
 	"github.com/casdoor/casdoor/conf"
 	"github.com/casdoor/casdoor/util"
+	"github.com/xorm-io/core"
 	"gopkg.in/yaml.v3"
 )
 
@@ -32,30 +35,20 @@ type InitData struct {
 	Users         []*User         `json:"users"`
 	Certs         []*Cert         `json:"certs"`
 	Providers     []*Provider     `json:"providers"`
-	Ldaps         []*Ldap         `json:"ldaps"`
 	Models        []*Model        `json:"models"`
 	Permissions   []*Permission   `json:"permissions"`
-	Payments      []*Payment      `json:"payments"`
-	Products      []*Product      `json:"products"`
 	Resources     []*Resource     `json:"resources"`
 	Roles         []*Role         `json:"roles"`
-	Syncers       []*Syncer       `json:"syncers"`
 	Tokens        []*Token        `json:"tokens"`
-	Webhooks      []*Webhook      `json:"webhooks"`
 	Groups        []*Group        `json:"groups"`
 	Adapters      []*Adapter      `json:"adapters"`
 	Enforcers     []*Enforcer     `json:"enforcers"`
-	Plans         []*Plan         `json:"plans"`
-	Pricings      []*Pricing      `json:"pricings"`
 	Invitations   []*Invitation   `json:"invitations"`
 	Records       []*Record       `json:"records"`
 	Sessions      []*Session      `json:"sessions"`
-	Subscriptions []*Subscription `json:"subscriptions"`
-	Transactions  []*Transaction  `json:"transactions"`
-	Sites         []*Site         `json:"sites"`
-	Rules         []*Rule         `json:"rules"`
 
 	ThirdPartyLinks []*ThirdPartyLink `json:"third_party_links"`
+	Keys            []*Key            `json:"keys"`
 
 	EnforcerPolicies map[string][][]string `json:"enforcerPolicies"`
 }
@@ -177,17 +170,8 @@ func applyInitData(s string) error {
 	for i, cert := range initData.Certs {
 		initDefinedCert(cert, getInitDataRaw(raws, "certs", i))
 	}
-	for i, ldap := range initData.Ldaps {
-		initDefinedLdap(ldap, getInitDataRaw(raws, "ldaps", i))
-	}
 	for i, model := range initData.Models {
 		initDefinedModel(model, getInitDataRaw(raws, "models", i))
-	}
-	for i, payment := range initData.Payments {
-		initDefinedPayment(payment, getInitDataRaw(raws, "payments", i))
-	}
-	for i, product := range initData.Products {
-		initDefinedProduct(product, getInitDataRaw(raws, "products", i))
 	}
 	for i, resource := range initData.Resources {
 		initDefinedResource(resource, getInitDataRaw(raws, "resources", i))
@@ -195,14 +179,8 @@ func applyInitData(s string) error {
 	for i, role := range initData.Roles {
 		initDefinedRole(role, getInitDataRaw(raws, "roles", i))
 	}
-	for i, syncer := range initData.Syncers {
-		initDefinedSyncer(syncer, getInitDataRaw(raws, "syncers", i))
-	}
 	for i, token := range initData.Tokens {
 		initDefinedToken(token, getInitDataRaw(raws, "tokens", i))
-	}
-	for i, webhook := range initData.Webhooks {
-		initDefinedWebhook(webhook, getInitDataRaw(raws, "webhooks", i))
 	}
 	for i, group := range initData.Groups {
 		initDefinedGroup(group, getInitDataRaw(raws, "groups", i))
@@ -217,12 +195,6 @@ func applyInitData(s string) error {
 	for i, permission := range initData.Permissions {
 		initDefinedPermission(permission, getInitDataRaw(raws, "permissions", i))
 	}
-	for i, plan := range initData.Plans {
-		initDefinedPlan(plan, getInitDataRaw(raws, "plans", i))
-	}
-	for i, pricing := range initData.Pricings {
-		initDefinedPricing(pricing, getInitDataRaw(raws, "pricings", i))
-	}
 	for i, invitation := range initData.Invitations {
 		initDefinedInvitation(invitation, getInitDataRaw(raws, "invitations", i))
 	}
@@ -232,20 +204,11 @@ func applyInitData(s string) error {
 	for _, session := range initData.Sessions {
 		initDefinedSession(session)
 	}
-	for i, subscription := range initData.Subscriptions {
-		initDefinedSubscription(subscription, getInitDataRaw(raws, "subscriptions", i))
-	}
-	for i, transaction := range initData.Transactions {
-		initDefinedTransaction(transaction, getInitDataRaw(raws, "transactions", i))
-	}
-	for i, rule := range initData.Rules {
-		initDefinedRule(rule, getInitDataRaw(raws, "rules", i))
-	}
-	for i, site := range initData.Sites {
-		initDefinedSite(site, getInitDataRaw(raws, "sites", i))
-	}
 	for _, link := range initData.ThirdPartyLinks {
 		initThirdPartyLinks(link)
+	}
+	for i, key := range initData.Keys {
+		initDefinedKey(key, getInitDataRaw(raws, "keys", i))
 	}
 	return nil
 }
@@ -309,7 +272,12 @@ func getInitDataRaw(raws map[string][]json.RawMessage, key string, i int) json.R
 // mergeInitObject overwrites the existing object with the fields set in the file, then saves it with its update function
 func mergeInitObject(existed interface{}, raw json.RawMessage, update func() (bool, error)) {
 	if len(raw) != 0 {
-		err := json.Unmarshal(raw, existed)
+		err := clearNamedCollections(existed, raw)
+		if err != nil {
+			panic(err)
+		}
+
+		err = json.Unmarshal(raw, existed)
 		if err != nil {
 			panic(err)
 		}
@@ -321,6 +289,32 @@ func mergeInitObject(existed interface{}, raw json.RawMessage, update func() (bo
 	}
 }
 
+// clearNamedCollections empties the lists and maps of object that raw names, Unmarshal would otherwise
+// keep the fields of old list entries and the removed map keys
+func clearNamedCollections(object interface{}, raw json.RawMessage) error {
+	fields := map[string]json.RawMessage{}
+	err := json.Unmarshal(raw, &fields)
+	if err != nil {
+		return err
+	}
+
+	value := reflect.ValueOf(object).Elem()
+	for i := 0; i < value.NumField(); i++ {
+		field := value.Field(i)
+		if field.Kind() != reflect.Slice && field.Kind() != reflect.Map {
+			continue
+		}
+
+		jsonName, _, _ := strings.Cut(value.Type().Field(i).Tag.Get("json"), ",")
+		for key := range fields {
+			if strings.EqualFold(key, jsonName) {
+				field.SetZero()
+			}
+		}
+	}
+	return nil
+}
+
 func parseInitData(s string) (*InitData, error) {
 	data := &InitData{
 		Organizations: []*Organization{},
@@ -328,30 +322,20 @@ func parseInitData(s string) (*InitData, error) {
 		Users:         []*User{},
 		Certs:         []*Cert{},
 		Providers:     []*Provider{},
-		Ldaps:         []*Ldap{},
 		Models:        []*Model{},
 		Permissions:   []*Permission{},
-		Payments:      []*Payment{},
-		Products:      []*Product{},
 		Resources:     []*Resource{},
 		Roles:         []*Role{},
-		Syncers:       []*Syncer{},
 		Tokens:        []*Token{},
-		Webhooks:      []*Webhook{},
 		Groups:        []*Group{},
 		Adapters:      []*Adapter{},
 		Enforcers:     []*Enforcer{},
-		Plans:         []*Plan{},
-		Pricings:      []*Pricing{},
 		Invitations:   []*Invitation{},
 		Records:       []*Record{},
 		Sessions:      []*Session{},
-		Subscriptions: []*Subscription{},
-		Transactions:  []*Transaction{},
-		Sites:         []*Site{},
-		Rules:         []*Rule{},
 
 		ThirdPartyLinks: []*ThirdPartyLink{},
+		Keys:            []*Key{},
 
 		EnforcerPolicies: map[string][][]string{},
 	}
@@ -414,29 +398,6 @@ func parseInitData(s string) (*InitData, error) {
 			role.Users = []string{}
 		}
 	}
-	for _, syncer := range data.Syncers {
-		if syncer.TableColumns == nil {
-			syncer.TableColumns = []*TableColumn{}
-		}
-	}
-	for _, webhook := range data.Webhooks {
-		if webhook.Events == nil {
-			webhook.Events = []string{}
-		}
-		if webhook.Headers == nil {
-			webhook.Headers = []*Header{}
-		}
-	}
-	for _, plan := range data.Plans {
-		if plan.PaymentProviders == nil {
-			plan.PaymentProviders = []string{}
-		}
-	}
-	for _, pricing := range data.Pricings {
-		if pricing.Plans == nil {
-			pricing.Plans = []string{}
-		}
-	}
 	for _, session := range data.Sessions {
 		if session.SessionId == nil {
 			session.SessionId = []string{}
@@ -463,6 +424,8 @@ func initDefinedOrganization(organization *Organization, raw json.RawMessage) {
 			})
 			return
 		}
+		// user IDs that were given out must not be given out again
+		organization.UserIdCounter = existed.UserIdCounter
 		affected, err := deleteOrganization(organization)
 		if err != nil {
 			panic(err)
@@ -483,6 +446,11 @@ func initDefinedOrganization(organization *Organization, raw json.RawMessage) {
 }
 
 func initDefinedApplication(application *Application, raw json.RawMessage) {
+	// only warned about: refusing what init data configures would stop the server from starting
+	if err := CheckDuplicateProviderTypes(application, application.Name); err != nil {
+		logs.Warning("init data application %s: %v", application.Name, err)
+	}
+
 	existed, err := getApplication(application.Owner, application.Name)
 	if err != nil {
 		panic(err)
@@ -493,12 +461,24 @@ func initDefinedApplication(application *Application, raw json.RawMessage) {
 			return
 		}
 		if initDataMerge {
+			oldClientId := existed.ClientId
 			mergeInitObject(existed, raw, func() (bool, error) {
+				if existed.ClientId != oldClientId {
+					holder, err := GetApplicationByClientId(existed.ClientId)
+					if err != nil {
+						return false, err
+					}
+					if holder != nil {
+						fmt.Printf("Warning: skipped the application %s of the init data file, the application %s already uses its client ID\n", application.Name, holder.Name)
+						return false, nil
+					}
+				}
 				return UpdateApplication(util.GetId(application.Owner, application.Name), existed, true, "en", nil)
 			})
 			return
 		}
-		affected, err := deleteApplication(application)
+		// the stored organization may differ from the one in the file
+		affected, err := deleteApplication(existed)
 		if err != nil {
 			panic(err)
 		}
@@ -535,8 +515,10 @@ func initDefinedUser(user *User, raw json.RawMessage) {
 		if initDataMerge {
 			// the password in the file is only the initial one, users may have changed it since
 			password := existed.Password
+			id := existed.Id
 			mergeInitObject(existed, raw, func() (bool, error) {
 				existed.Password = password
+				existed.Id = id
 				return UpdateUser(util.GetId(user.Owner, user.Name), existed, nil, true)
 			})
 			return
@@ -550,7 +532,22 @@ func initDefinedUser(user *User, raw json.RawMessage) {
 		}
 	}
 	user.CreatedTime = util.GetCurrentTime()
-	user.Id = util.GenerateId()
+	// the ID is the subject of the user's tokens, it must not change
+	if existed != nil {
+		user.Id = existed.Id
+	} else if user.Id != "" {
+		// a renamed user still holds the ID of the file
+		taken, err := ormer.Engine.Exist(&User{Id: user.Id})
+		if err != nil {
+			panic(err)
+		}
+		if taken {
+			user.Id = ""
+		}
+	}
+	if user.Id == "" {
+		user.Id = util.GenerateId()
+	}
 	if user.Properties == nil {
 		user.Properties = make(map[string]string)
 	}
@@ -591,36 +588,6 @@ func initDefinedCert(cert *Cert, raw json.RawMessage) {
 	}
 }
 
-func initDefinedLdap(ldap *Ldap, raw json.RawMessage) {
-	existed, err := GetLdap(ldap.Id)
-	if err != nil {
-		panic(err)
-	}
-
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateLdap(existed)
-			})
-			return
-		}
-		affected, err := DeleteLdap(ldap)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete ldap")
-		}
-	}
-	_, err = AddLdap(ldap)
-	if err != nil {
-		panic(err)
-	}
-}
-
 func initDefinedProvider(provider *Provider, raw json.RawMessage) {
 	existed, err := GetProvider(util.GetId("admin", provider.Name))
 	if err != nil {
@@ -632,8 +599,9 @@ func initDefinedProvider(provider *Provider, raw json.RawMessage) {
 			return
 		}
 		if initDataMerge {
+			id := existed.GetId()
 			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateProvider(util.GetId("admin", provider.Name), existed)
+				return UpdateProvider(id, existed)
 			})
 			return
 		}
@@ -683,6 +651,10 @@ func initDefinedModel(model *Model, raw json.RawMessage) {
 }
 
 func initDefinedPermission(permission *Permission, raw json.RawMessage) {
+	if err := CheckExpireTime(permission.ExpireTime); err != nil {
+		fmt.Printf("Warning: the permission %s of the init data file never expires: %v\n", permission.GetId(), err)
+	}
+
 	existed, err := GetPermission(permission.GetId())
 	if err != nil {
 		panic(err)
@@ -708,68 +680,6 @@ func initDefinedPermission(permission *Permission, raw json.RawMessage) {
 	}
 	permission.CreatedTime = util.GetCurrentTime()
 	_, err = AddPermission(permission)
-	if err != nil {
-		panic(err)
-	}
-}
-
-func initDefinedPayment(payment *Payment, raw json.RawMessage) {
-	existed, err := GetPayment(payment.GetId())
-	if err != nil {
-		panic(err)
-	}
-
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdatePayment(payment.GetId(), existed)
-			})
-			return
-		}
-		affected, err := DeletePayment(payment)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete payment")
-		}
-	}
-	payment.CreatedTime = util.GetCurrentTime()
-	_, err = AddPayment(payment)
-	if err != nil {
-		panic(err)
-	}
-}
-
-func initDefinedProduct(product *Product, raw json.RawMessage) {
-	existed, err := GetProduct(product.GetId())
-	if err != nil {
-		panic(err)
-	}
-
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateProduct(product.GetId(), existed)
-			})
-			return
-		}
-		affected, err := DeleteProduct(product)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete product")
-		}
-	}
-	product.CreatedTime = util.GetCurrentTime()
-	_, err = AddProduct(product)
 	if err != nil {
 		panic(err)
 	}
@@ -837,37 +747,6 @@ func initDefinedRole(role *Role, raw json.RawMessage) {
 	}
 }
 
-func initDefinedSyncer(syncer *Syncer, raw json.RawMessage) {
-	existed, err := GetSyncer(syncer.GetId())
-	if err != nil {
-		panic(err)
-	}
-
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateSyncer(syncer.GetId(), existed, true, "en")
-			})
-			return
-		}
-		affected, err := DeleteSyncer(syncer)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete role")
-		}
-	}
-	syncer.CreatedTime = util.GetCurrentTime()
-	_, err = AddSyncer(syncer)
-	if err != nil {
-		panic(err)
-	}
-}
-
 func initDefinedToken(token *Token, raw json.RawMessage) {
 	existed, err := GetToken(token.GetId())
 	if err != nil {
@@ -899,37 +778,6 @@ func initDefinedToken(token *Token, raw json.RawMessage) {
 	}
 }
 
-func initDefinedWebhook(webhook *Webhook, raw json.RawMessage) {
-	existed, err := GetWebhook(webhook.GetId())
-	if err != nil {
-		panic(err)
-	}
-
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateWebhook(webhook.GetId(), existed, true, "en")
-			})
-			return
-		}
-		affected, err := DeleteWebhook(webhook)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete webhook")
-		}
-	}
-	webhook.CreatedTime = util.GetCurrentTime()
-	_, err = AddWebhook(webhook)
-	if err != nil {
-		panic(err)
-	}
-}
-
 func initDefinedGroup(group *Group, raw json.RawMessage) {
 	existed, err := getGroup(group.Owner, group.Name)
 	if err != nil {
@@ -941,6 +789,11 @@ func initDefinedGroup(group *Group, raw json.RawMessage) {
 		}
 		if initDataMerge {
 			mergeInitObject(existed, raw, func() (bool, error) {
+				checked := *existed
+				if err := checkGroupParent(&checked, group.Name); err != nil {
+					fmt.Printf("Warning: skipped the group %s of the init data file: %v\n", group.GetId(), err)
+					return false, nil
+				}
 				return UpdateGroup(util.GetId(group.Owner, group.Name), existed, true, "en")
 			})
 			return
@@ -1046,66 +899,6 @@ func initEnforcerPolicies(enforcer *Enforcer, policies [][]string) {
 	}
 }
 
-func initDefinedPlan(plan *Plan, raw json.RawMessage) {
-	existed, err := getPlan(plan.Owner, plan.Name)
-	if err != nil {
-		panic(err)
-	}
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdatePlan(util.GetId(plan.Owner, plan.Name), existed)
-			})
-			return
-		}
-		affected, err := DeletePlan(plan)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete plan")
-		}
-	}
-	plan.CreatedTime = util.GetCurrentTime()
-	_, err = AddPlan(plan)
-	if err != nil {
-		panic(err)
-	}
-}
-
-func initDefinedPricing(pricing *Pricing, raw json.RawMessage) {
-	existed, err := getPricing(pricing.Owner, pricing.Name)
-	if err != nil {
-		panic(err)
-	}
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdatePricing(util.GetId(pricing.Owner, pricing.Name), existed)
-			})
-			return
-		}
-		affected, err := DeletePricing(pricing)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete pricing")
-		}
-	}
-	pricing.CreatedTime = util.GetCurrentTime()
-	_, err = AddPricing(pricing)
-	if err != nil {
-		panic(err)
-	}
-}
-
 func initDefinedInvitation(invitation *Invitation, raw json.RawMessage) {
 	existed, err := getInvitation(invitation.Owner, invitation.Name)
 	if err != nil {
@@ -1158,127 +951,17 @@ func initDefinedSession(session *Session) {
 	}
 }
 
-func initDefinedSubscription(subscription *Subscription, raw json.RawMessage) {
-	existed, err := getSubscription(subscription.Owner, subscription.Name)
-	if err != nil {
-		panic(err)
-	}
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateSubscription(util.GetId(subscription.Owner, subscription.Name), existed)
-			})
-			return
-		}
-		affected, err := DeleteSubscription(subscription)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete subscription")
-		}
-	}
-	subscription.CreatedTime = util.GetCurrentTime()
-	_, err = AddSubscription(subscription)
-	if err != nil {
-		panic(err)
-	}
-}
-
-func initDefinedTransaction(transaction *Transaction, raw json.RawMessage) {
-	existed, err := getTransaction(transaction.Owner, transaction.Name)
-	if err != nil {
-		panic(err)
-	}
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateTransaction(util.GetId(transaction.Owner, transaction.Name), existed, "en")
-			})
-			return
-		}
-		affected, err := DeleteTransaction(transaction, "en")
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete transaction")
-		}
-	}
-	transaction.CreatedTime = util.GetCurrentTime()
-	_, _, err = AddTransaction(transaction, "en", false)
-	if err != nil {
-		panic(err)
-	}
-}
-
-func initDefinedSite(site *Site, raw json.RawMessage) {
-	existed, err := getSite(site.Owner, site.Name)
-	if err != nil {
-		panic(err)
-	}
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateSite(util.GetId(site.Owner, site.Name), existed)
-			})
-			return
-		}
-		affected, err := DeleteSite(site)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete site")
-		}
-	}
-	site.CreatedTime = util.GetCurrentTime()
-	_, err = AddSite(site)
-	if err != nil {
-		panic(err)
-	}
-}
-
-func initDefinedRule(rule *Rule, raw json.RawMessage) {
-	existed, err := getRule(rule.Owner, rule.Name)
-	if err != nil {
-		panic(err)
-	}
-	if existed != nil {
-		if initDataNewOnly {
-			return
-		}
-		if initDataMerge {
-			mergeInitObject(existed, raw, func() (bool, error) {
-				return UpdateRule(util.GetId(rule.Owner, rule.Name), existed)
-			})
-			return
-		}
-		affected, err := DeleteRule(rule)
-		if err != nil {
-			panic(err)
-		}
-		if !affected {
-			panic("Fail to delete rule")
-		}
-	}
-	rule.CreatedTime = util.GetCurrentTime()
-	_, err = AddRule(rule)
-	if err != nil {
-		panic(err)
-	}
-}
-
 func initThirdPartyLinks(link *ThirdPartyLink) {
+	// after a user is renamed or merged, the external account of the file belongs to another user
+	holder := &ThirdPartyLink{}
+	taken, err := ormer.Engine.Where("owner = ? AND provider_name = ? AND provider_id = ?", link.Owner, link.ProviderName, link.ProviderId).Get(holder)
+	if err != nil {
+		panic(err)
+	}
+	if taken && holder.UserName != link.UserName {
+		return
+	}
+
 	existed, err := GetThirdPartyLink(link.Owner, link.UserName, link.ProviderName)
 	if err != nil {
 		panic(err)
@@ -1300,6 +983,46 @@ func initThirdPartyLinks(link *ThirdPartyLink) {
 	}
 	link.CreatedTime = util.GetCurrentTime()
 	_, err = AddThirdPartyLink(link)
+	if err != nil {
+		panic(err)
+	}
+}
+
+// initDefinedKey writes the key directly, AddKey and UpdateKey would replace the access key and secret
+func initDefinedKey(key *Key, raw json.RawMessage) {
+	existed, err := getKey(key.Owner, key.Name)
+	if err != nil {
+		panic(err)
+	}
+	if existed != nil {
+		if initDataNewOnly {
+			return
+		}
+		if initDataMerge {
+			mergeInitObject(existed, raw, func() (bool, error) {
+				affected, err := ormer.Engine.ID(core.PK{key.Owner, key.Name}).AllCols().Update(existed)
+				return affected != 0, err
+			})
+			return
+		}
+		affected, err := DeleteKey(key)
+		if err != nil {
+			panic(err)
+		}
+		if !affected {
+			panic("Fail to delete key")
+		}
+	}
+
+	if key.AccessKey == "" || key.AccessSecret == "" {
+		if existed != nil {
+			key.AccessKey, key.AccessSecret = existed.AccessKey, existed.AccessSecret
+		} else {
+			key.AccessKey, key.AccessSecret = util.GenerateId(), util.GenerateId()
+		}
+	}
+	key.CreatedTime = util.GetCurrentTime()
+	_, err = ormer.Engine.Insert(key)
 	if err != nil {
 		panic(err)
 	}

@@ -22,24 +22,13 @@ import * as Setting from "@/lib/setting";
  * SigninMethodTable. Methods not listed have no rule.
  */
 const SIGNIN_METHOD_RULES: Record<string, EnumMap> = {
-  "Verification code": {
-    "All": {i18nKey: "general:All"},
-    "Email only": {i18nKey: "general:Email only"},
-    "Phone only": {i18nKey: "general:Phone only"},
-  },
   "Password": {
     "All": {i18nKey: "general:All"},
-    "Non-LDAP": {i18nKey: "general:Non-LDAP"},
     "Hide password": {i18nKey: "general:Hide password"},
   },
   "Magic link": {
     "Sign in only": {i18nKey: "application:Sign in only"},
     "Sign in or sign up": {i18nKey: "application:Sign in or sign up"},
-  },
-  "WeChat": {
-    "Tab": {i18nKey: "general:Tab"},
-    "Login page": {i18nKey: "general:Login page"},
-    "Corner": {i18nKey: "application:Corner QR code"},
   },
   "Device login": {
     "Tab": {i18nKey: "general:Tab"},
@@ -47,7 +36,7 @@ const SIGNIN_METHOD_RULES: Record<string, EnumMap> = {
   },
 };
 
-// a rule left over from another method (e.g. "All" on WebAuthn) hides the method on the login page
+// a rule left over from another method (e.g. "All" on Device login) hides the method on the login page
 function getDefaultSigninMethodRule(name: string): string {
   const rules = Object.keys(SIGNIN_METHOD_RULES[name] ?? {});
   return rules.length > 0 ? rules[0] : "None";
@@ -55,14 +44,8 @@ function getDefaultSigninMethodRule(name: string): string {
 
 const SIGNIN_METHOD_NAMES: {name: string; labelKey: string}[] = [
   {name: "Password", labelKey: "general:Password"},
-  {name: "Verification code", labelKey: "login:Verification code"},
   {name: "Magic link", labelKey: "login:Magic link"},
-  {name: "WebAuthn", labelKey: "login:WebAuthn"},
-  {name: "LDAP", labelKey: "login:LDAP"},
-  {name: "Face ID", labelKey: "login:Face ID"},
   {name: "Device login", labelKey: "login:Device login"},
-  {name: "WeChat", labelKey: "login:WeChat"},
-  {name: "Certificate", labelKey: "login:UKey or certificate"},
 ];
 
 const SIGNUP_ITEM_TYPES: EnumMap = {
@@ -89,10 +72,6 @@ const SIGNUP_ITEM_RULES: Record<string, EnumMap> = {
     "Normal": {i18nKey: "application:Normal"},
     "No verification": {i18nKey: "application:No verification"},
   },
-  "Phone": {
-    "Normal": {i18nKey: "application:Normal"},
-    "No verification": {i18nKey: "application:No verification"},
-  },
   "Agreement": {
     "None": {i18nKey: "application:Only signup"},
     "Signin": {i18nKey: "application:Signin"},
@@ -102,10 +81,6 @@ const SIGNUP_ITEM_RULES: Record<string, EnumMap> = {
     "big": {i18nKey: "application:Big icon"},
     "small": {i18nKey: "application:Small icon"},
   },
-  "Languages": {
-    "None": {i18nKey: "general:Default"},
-    "Label": {i18nKey: "signup:Label"},
-  },
 };
 
 /** The blocks the sign-in page is built from, see web/src/table/SigninTable.js. */
@@ -113,11 +88,9 @@ const SIGNIN_ITEM_NAMES: {name: string; labelKey: string}[] = [
   {name: "Signin methods", labelKey: "application:Signin methods"},
   {name: "Logo", labelKey: "general:Logo"},
   {name: "Back button", labelKey: "login:Back button"},
-  {name: "Languages", labelKey: "general:Languages"},
   {name: "Theme", labelKey: "theme:Theme"},
   {name: "Username", labelKey: "signup:Username"},
   {name: "Password", labelKey: "general:Password"},
-  {name: "Verification code", labelKey: "login:Verification code"},
   {name: "Providers", labelKey: "application:Providers"},
   {name: "Agreement", labelKey: "signup:Agreement"},
   {name: "Forgot password?", labelKey: "login:Forgot password?"},
@@ -145,14 +118,10 @@ const SIGNUP_ITEM_NAMES: {name: string; labelKey: string}[] = [
   {name: "Password", labelKey: "general:Password"},
   {name: "Confirm password", labelKey: "general:Confirm"},
   {name: "Email", labelKey: "general:Email"},
-  {name: "Phone", labelKey: "general:Phone"},
-  {name: "Email or Phone", labelKey: "general:Email or Phone"},
-  {name: "Phone or Email", labelKey: "general:Phone or Email"},
   {name: "Invitation code", labelKey: "application:Invitation code"},
   {name: "Agreement", labelKey: "signup:Agreement"},
   {name: "Signup button", labelKey: "signup:Signup button"},
   {name: "Providers", labelKey: "application:Providers"},
-  {name: "Languages", labelKey: "general:Languages"},
   {name: "Text 1", labelKey: "signup:Text 1"},
   {name: "Text 2", labelKey: "signup:Text 2"},
   {name: "Text 3", labelKey: "signup:Text 3"},
@@ -161,10 +130,10 @@ const SIGNUP_ITEM_NAMES: {name: string; labelKey: string}[] = [
 ];
 
 /** the signin items whose text the antd table lets you relabel */
-const LABELED_SIGNIN_ITEMS = ["Username", "Password", "Verification code", "Signup link", "Forgot password?", "Login button"];
+const LABELED_SIGNIN_ITEMS = ["Username", "Password", "Signup link", "Forgot password?", "Login button"];
 /** signup items that are page furniture rather than fields, so they cannot be required or prompted */
-const NON_FIELD_SIGNUP_ITEMS = ["Logo", "Signup button", "Providers", "Languages"];
-const NO_REGEX_SIGNUP_ITEMS = ["Logo", "Password", "Confirm password", "Signup button", "Provider", "Providers", "Languages"];
+const NON_FIELD_SIGNUP_ITEMS = ["Logo", "Signup button", "Providers"];
+const NO_REGEX_SIGNUP_ITEMS = ["Logo", "Password", "Confirm password", "Signup button", "Provider", "Providers"];
 
 /** a picked item cannot be picked again by another row */
 function getUnusedItemOptions(names: {name: string; labelKey: string}[], rows: any[], index: number) {
@@ -190,11 +159,6 @@ function getSigninItemRuleOptions(name: string) {
     return [
       {id: "None", name: `${i18next.t("login:Auto sign in")} - ${i18next.t("general:True")}`},
       {id: "Auto sign in - False", name: `${i18next.t("login:Auto sign in")} - ${i18next.t("general:False")}`},
-    ];
-  case "Languages":
-    return [
-      {id: "None", name: i18next.t("general:Default")},
-      {id: "Label", name: i18next.t("signup:Label")},
     ];
   default:
     return [];
@@ -618,7 +582,7 @@ export function ApplicationUiCustomizationTab({application, updateField}: Applic
           onChange={(v) => updateField("footerHtml", v)}
         />
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => updateField("footerHtml", Setting.getDefaultFooterContent())}>
+          <Button variant="outline" size="sm" onClick={() => updateField("footerHtml", "")}>
             {i18next.t("general:Reset to Default")}
           </Button>
           <Button variant="outline" size="sm" onClick={() => updateField("footerHtml", Setting.getEmptyFooterContent())}>

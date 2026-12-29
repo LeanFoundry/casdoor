@@ -109,10 +109,6 @@ func (c *ApiController) GetOrganization() {
 		return
 	}
 
-	if organization != nil && organization.MfaRememberInHours == 0 {
-		organization.MfaRememberInHours = 12
-	}
-
 	c.ResponseOk(organization)
 }
 
@@ -139,31 +135,13 @@ func (c *ApiController) UpdateOrganization() {
 		return
 	}
 
-	if err = object.CheckOrganizationEdition(&organization); err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
 	isGlobalAdmin, _ := c.isGlobalAdmin()
 
 	if organization.BalanceCurrency == "" {
 		organization.BalanceCurrency = "USD"
 	}
 
-	oldOrganization, err := object.GetOrganization(id)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-	if err = c.checkEnterprisePolicyChange(oldOrganization, &organization); err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
 	affected, err := object.UpdateOrganization(id, &organization, isGlobalAdmin, c.GetAcceptLanguage())
-	if err == nil && affected {
-		object.AfterEnterprisePolicyChange(oldOrganization, &organization)
-	}
 	c.Data["json"] = wrapActionResponse(affected, err)
 	c.ServeJSON()
 }
@@ -199,11 +177,6 @@ func (c *ApiController) AddOrganization() {
 		return
 	}
 
-	if err = object.CheckOrganizationEdition(&organization); err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
 	if organization.BalanceCurrency == "" {
 		organization.BalanceCurrency = "USD"
 	}
@@ -216,12 +189,8 @@ func (c *ApiController) AddOrganization() {
 		organization.PasswordOptions = []string{"AtLeast6"}
 	}
 
-	if len(organization.CountryCodes) == 0 {
-		organization.CountryCodes = []string{"US", "ES", "FR", "DE", "GB", "CN", "JP", "KR", "VN", "ID", "SG", "IN"}
-	}
-
 	if len(organization.Languages) == 0 {
-		organization.Languages = []string{"en", "es", "fr", "de", "ja", "zh", "vi", "pt", "tr", "pl", "uk"}
+		organization.Languages = []string{"en"}
 	}
 
 	c.Data["json"] = wrapActionResponse(object.AddOrganization(&organization))

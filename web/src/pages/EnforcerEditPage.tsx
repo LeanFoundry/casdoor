@@ -8,6 +8,7 @@ import {SearchableSelect} from "@/components/common/SearchableSelect";
 import {PolicyTable} from "@/components/casbin/PolicyTable";
 import {EditPageShell} from "@/components/crud/EditPageShell";
 import {FormRow} from "@/components/crud/FormRow";
+import NotFoundPage from "@/pages/NotFoundPage";
 import {useAccount} from "@/hooks/use-account";
 import {useEditRecord} from "@/hooks/use-edit-record";
 import {useOrganizationOptions} from "@/hooks/use-options";
@@ -32,7 +33,7 @@ export default function EnforcerEditPage() {
   const [saving, setSaving] = React.useState(false);
 
   // loadModelCfg=true so the policy table knows the model's p/g sections
-  const {record: enforcer, updateField, loading, denied, mode, setMode, reload} = useEditRecord<any>({
+  const {record: enforcer, updateField, loading, notFound, denied, mode, setMode, reload} = useEditRecord<any>({
     fetch: () => EnforcerBackend.getEnforcer(organizationName, enforcerName, true),
     deps: [organizationName, enforcerName],
   });
@@ -96,6 +97,10 @@ export default function EnforcerEditPage() {
 
   if (denied) {
     return <UnauthorizedPage />;
+  }
+
+  if (notFound) {
+    return <NotFoundPage />;
   }
 
   if (loading || enforcer === null) {

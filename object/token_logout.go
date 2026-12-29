@@ -50,12 +50,18 @@ func generateLogoutToken(application *Application, user *User, signinToken *Toke
 		"http://schemas.openid.net/event/backchannel-logout": map[string]interface{}{},
 	}
 
+	// the same audience as in the ID token the application got
+	audience := application.ClientId
+	if application.IsShared {
+		audience += "-org-" + user.Owner
+	}
+
 	claims := LogoutTokenClaims{
 		Events: events,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   user.Id,
-			Audience:  []string{application.ClientId},
+			Audience:  []string{audience},
 			IssuedAt:  jwt.NewNumericDate(nowTime),
 			ExpiresAt: jwt.NewNumericDate(nowTime.Add(2 * time.Minute)),
 			ID:        util.GetId(application.Owner, util.GenerateId()),

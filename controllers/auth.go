@@ -18,10 +18,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/xml"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -30,15 +27,11 @@ import (
 	"time"
 
 	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/edition"
 	"github.com/casdoor/casdoor/form"
-	"github.com/casdoor/casdoor/i18n"
 	"github.com/casdoor/casdoor/idp"
 	"github.com/casdoor/casdoor/object"
 	"github.com/casdoor/casdoor/proxy"
-	"github.com/casdoor/casdoor/tracing"
 	"github.com/casdoor/casdoor/util"
-	"go.opentelemetry.io/otel/attribute"
 	"golang.org/x/oauth2"
 )
 
@@ -150,8 +143,6 @@ func (c *ApiController) getAuthTime() int64 {
 
 // HandleLoggedIn ...
 func (c *ApiController) HandleLoggedIn(application *object.Application, user *object.User, form *form.AuthForm) (resp *Response) {
-	_, span := c.traceStep("signin.issue", attribute.String("casdoor.application", application.Name), attribute.String("casdoor.user", user.GetId()))
-	defer span.End()
 
 	if !c.checkApplicationSignin(application, user) || !c.checkCredentialApplication(user, application, form) {
 		return
@@ -164,56 +155,8 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 	responseType, isResponseType := object.ParseResponseType(form.Type)
 	var err error
 
-	// check whether paid-user have active subscription, admins are never locked out by it
-	if user.Type == "paid-user" && !user.IsGlobalAdmin() && !user.IsAdmin {
-		subscriptions, err := object.GetSubscriptionsByUser(user.Owner, user.Name)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		existActiveSubscription := false
-		for _, subscription := range subscriptions {
-			if subscription.State == object.SubStateActive {
-				existActiveSubscription = true
-				break
-			}
-		}
-		if !existActiveSubscription {
-			// check pending subscription
-			for _, sub := range subscriptions {
-				if sub.State == object.SubStatePending {
-					c.ResponseOk("BuyPlanResult", sub)
-					return
-				}
-			}
-			// paid-user does not have active or pending subscription, find the default pricing of application
-			pricing, err := object.GetApplicationDefaultPricing(application.Organization, application.Name, user)
-			if err != nil {
-				c.ResponseError(err.Error())
-				return
-			}
-			if pricing == nil {
-				c.ResponseError(fmt.Sprintf(c.T("auth:paid-user %s does not have active or pending subscription and the application: %s does not have default pricing"), user.Name, application.Name))
-				return
-			} else {
-				c.SetSession("paidUsername", user.GetId())
-				// let the paid-user select plan
-				c.ResponseOk("SelectPlan", pricing)
-				return
-			}
-
-		}
-	}
-
 	// Revoke the tokens of the displaced login before the response is built, otherwise the
 	// token that this login creates below would be revoked too
-	if application.EnableExclusiveSignin && application.MaxSessions <= 1 && edition.Has(edition.Commercial) {
-		_, err = object.ExpireTokenByUserAndApplication(user.Owner, user.Name, application.Name)
-		if err != nil {
-			c.ResponseError(err.Error(), nil)
-			return
-		}
-	}
 
 	if user.NeedUpdatePassword {
 		// no credential may be issued here, otherwise the requirement could be bypassed
@@ -278,14 +221,26 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 		} else if nonce == "" && responseType.IsNonceRequired(scope) {
 			resp = &Response{Status: "error", Msg: c.T("token:The nonce parameter is required for this response type"), Data: ""}
 		} else {
-			expandedScope, valid := object.IsScopeValidAndExpand(scope, application)
+			consentRequired, err := object.CheckConsentRequired(user, application, scope)
+			if err != nil {
+				c.ResponseError(err.Error())
+				return
+			}
+
+			expandedScope, valid := object.IsScopeValidAndExpand(object.GetConsentedScope(user, application, scope), application)
 			if !valid {
 				resp = &Response{Status: "error", Msg: "error: invalid_scope", Data: ""}
+			} else if consentRequired {
+				// the consent page only issues codes, the user decides in the code flow
+				resp = &Response{Status: "error", Msg: "error: consent_required", Data: "consent_required"}
 			} else {
 				token, err := object.GetTokenByUserWithAuth(application, user, expandedScope, nonce, c.Ctx.Input.CruSession.SessionID(context.Background()), c.Ctx.Request.Host, authTime, responseType.Token && responseType.IdToken, "")
 				if err != nil {
 					c.ResponseError(err.Error(), nil)
 					return
+				}
+				if !object.IsGrantTypeValid("refresh_token", application.GrantTypes) {
+					token.RefreshToken = ""
 				}
 				resp = tokenToResponse(token)
 
@@ -295,7 +250,8 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 			}
 		}
 	} else if form.Type == ResponseTypeDevice {
-		authCache, ok := object.DeviceAuthMap.LoadAndDelete(form.UserCode)
+		// the code is removed only once the approval is stored, a refused user must not use it up
+		authCache, ok := object.DeviceAuthMap.Load(form.UserCode)
 		if !ok {
 			c.ResponseError(c.T("auth:UserCode Expired"))
 			return
@@ -303,6 +259,7 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 
 		authCacheCast := authCache.(object.DeviceAuthCache)
 		if authCacheCast.Status == object.DeviceAuthStatusDenied {
+			object.DeviceAuthMap.Delete(form.UserCode)
 			if authCacheCast.UserName != "" {
 				object.DeviceAuthMap.Delete(authCacheCast.UserName)
 			}
@@ -311,6 +268,7 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 		}
 
 		if authCacheCast.IsExpired() {
+			object.DeviceAuthMap.Delete(form.UserCode)
 			if authCacheCast.UserName != "" {
 				object.DeviceAuthMap.Delete(authCacheCast.UserName)
 			}
@@ -328,6 +286,26 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 		if !c.checkUserOfApplicationId(user, deviceAuthCacheDeviceCodeCast.ApplicationId) {
 			return
 		}
+		deviceApplication, err := object.GetApplication(deviceAuthCacheDeviceCodeCast.ApplicationId)
+		if err != nil {
+			c.ResponseError(err.Error())
+			return
+		}
+		consentRequired, err := object.CheckConsentRequired(user, deviceApplication, deviceAuthCacheDeviceCodeCast.Scope)
+		if err != nil {
+			c.ResponseError(err.Error())
+			return
+		}
+		if consentRequired {
+			c.ResponseError("error: consent_required", "consent_required")
+			return
+		}
+		deviceAuthCacheDeviceCodeCast.Scope = object.GetConsentedScope(user, deviceApplication, deviceAuthCacheDeviceCodeCast.Scope)
+		// only one of two concurrent approvals wins
+		if _, ok = object.DeviceAuthMap.LoadAndDelete(form.UserCode); !ok {
+			c.ResponseError(c.T("auth:UserCode Expired"))
+			return
+		}
 		deviceAuthCacheDeviceCodeCast.UserName = user.GetId()
 		deviceAuthCacheDeviceCodeCast.UserSignIn = true
 		deviceAuthCacheDeviceCodeCast.Status = object.DeviceAuthStatusApproved
@@ -342,28 +320,6 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 			return
 		}
 		resp = &Response{Status: "ok", Msg: "", Data: res, Data2: map[string]interface{}{"redirectUrl": redirectUrl, "method": method}}
-
-		if application.EnableSigninSession || application.HasPromptPage() {
-			// The prompt page needs the user to be signed in
-			c.SetSessionUsername(userId)
-		}
-	} else if form.Type == ResponseTypeCas {
-		// not oauth but CAS SSO protocol
-		service := c.Ctx.Input.Query("service")
-		resp = wrapErrorResponse(nil)
-		if service != "" {
-			if err = object.CheckCasLogin(application, c.GetAcceptLanguage(), service); err != nil {
-				c.ResponseError(err.Error())
-				return
-			}
-
-			st, err := object.GenerateCasToken(userId, service, application.GetId())
-			if err != nil {
-				resp = wrapErrorResponse(err)
-			} else {
-				resp.Data = st
-			}
-		}
 
 		if application.EnableSigninSession || application.HasPromptPage() {
 			// The prompt page needs the user to be signed in
@@ -393,7 +349,6 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 			c.ResponseError(err.Error(), nil)
 			return
 		}
-		object.CheckSigninRisk(user, clientIp, c.Ctx.Request.Header.Get("X-Casdoor-Device"), c.Ctx.Request.UserAgent())
 
 		if authTime != 0 {
 			c.SetSession("authTime", authTime)
@@ -423,26 +378,11 @@ func (c *ApiController) HandleLoggedIn(application *object.Application, user *ob
 			return
 		}
 
-		if application.EnableExclusiveSignin && edition.Has(edition.Commercial) {
-			err = object.EnforceApplicationSessionLimit(user, application.Name, sessionId, application.MaxSessions)
-			if err != nil {
-				c.ResponseError(err.Error(), nil)
-				return
-			}
-		}
-
 		// The policy comes from the user's organization, a shared application must not impose
 		// the setting of its own organization on the users of another one
 		organization := application.OrganizationObj
 		if organization == nil || organization.Name != user.Owner {
 			organization, err = object.GetOrganizationByUser(user)
-			if err != nil {
-				c.ResponseError(err.Error(), nil)
-				return
-			}
-		}
-		if organization != nil && organization.EnableExclusiveSignin && edition.Has(edition.Commercial) {
-			err = object.EnforceBrowserSessionLimit(user, sessionId, organization.MaxSessions, c.Ctx.Request.Host)
 			if err != nil {
 				c.ResponseError(err.Error(), nil)
 				return
@@ -472,37 +412,17 @@ func (c *ApiController) GetApplicationLogin() {
 	scope := c.Ctx.Input.Query("scope")
 	state := c.Ctx.Input.Query("state")
 	nonce := c.Ctx.Input.Query("nonce")
-	id := c.Ctx.Input.Query("id")
 	loginType := c.Ctx.Input.Query("type")
 	userCode := c.Ctx.Input.Query("userCode")
-	organization := c.Ctx.Input.Query("organization")
 
 	var application *object.Application
 	var msg string
 	var err error
 	if loginType == "code" {
-		msg, application, err = object.CheckOAuthLogin(clientId, organization, responseType, redirectUri, scope, state, nonce, c.GetAcceptLanguage())
+		msg, application, err = object.CheckOAuthLogin(clientId, responseType, redirectUri, scope, state, nonce, c.GetAcceptLanguage())
 		if err != nil {
 			c.ResponseError(err.Error())
 			return
-		}
-	} else if loginType == "cas" {
-		application, err = object.GetApplication(id)
-		if err != nil {
-			c.ResponseError(err.Error())
-			return
-		}
-		if application == nil {
-			c.ResponseError(fmt.Sprintf(c.T("auth:The application: %s does not exist"), id))
-			return
-		}
-
-		if redirectUri != "" {
-			err = object.CheckCasLogin(application, c.GetAcceptLanguage(), redirectUri)
-			if err != nil {
-				c.ResponseError(err.Error())
-				return
-			}
 		}
 	} else if loginType == "device" {
 		deviceAuthCache, ok := object.DeviceAuthMap.Load(userCode)
@@ -540,38 +460,13 @@ func setHttpClient(idProvider idp.IdProvider, provider *object.Provider) {
 	}
 }
 
-// getSigninLookupUsername normalizes a phone number username to E.164 with the posted country code,
-// so that the lookup matches the number stored at signup and users from different countries
-// sharing the same local number are distinguished.
-func getSigninLookupUsername(username string, countryCode string) string {
-	if countryCode == "" || strings.Contains(username, "@") {
-		return username
-	}
-
-	if e164, ok := util.GetE164Number(username, countryCode); ok {
-		return e164
-	}
-	return username
-}
-
 func isTenantUrlProvider(provider *object.Provider) bool {
 	return provider.Owner != "admin" && provider.Owner != "built-in" && !isProxyProviderType(provider.Type)
 }
 
 func isProxyProviderType(providerType string) bool {
 	providerTypes := []string{
-		"GitHub",
 		"Google",
-		"Facebook",
-		"LinkedIn",
-		"Steam",
-		"Line",
-		"Amazon",
-		"Instagram",
-		"TikTok",
-		"Twitter",
-		"Uber",
-		"Yahoo",
 	}
 	for _, v := range providerTypes {
 		if strings.EqualFold(v, providerType) {
@@ -644,7 +539,14 @@ func checkMfaEnable(c *ApiController, user *object.User, organization *object.Or
 			prop.MfaRememberInHours = mfaRememberInHours
 			mfaAllowList = append(mfaAllowList, prop)
 		}
-		if len(mfaAllowList) >= 1 {
+		// the only factor of the user was of a removed type (SMS, push, RADIUS), the password
+		// alone must not be enough then, a recovery code stands in for the factor
+		lostFactor := !user.HasMfaFactor()
+		if lostFactor && len(user.RecoveryCodes) == 0 {
+			c.ResponseError("your multi-factor authentication method is no longer supported, ask an administrator to reset it")
+			return true
+		}
+		if len(mfaAllowList) >= 1 || lostFactor {
 			c.SetSession("verificationCodeType", verificationType)
 			c.Ctx.Input.CruSession.SessionRelease(context.Background(), c.Ctx.ResponseWriter)
 			c.ResponseOk(object.NextMfa, mfaAllowList)
@@ -657,7 +559,7 @@ func checkMfaEnable(c *ApiController, user *object.User, organization *object.Or
 
 func getExistUserByBindingRule(providerItem *object.ProviderItem, application *object.Application, userInfo *idp.UserInfo) (user *object.User, err error) {
 	if providerItem.BindingRule == nil {
-		providerItem.BindingRule = &[]string{"Email", "Phone"}
+		providerItem.BindingRule = &[]string{"Email"}
 	}
 	if len(*providerItem.BindingRule) == 0 {
 		return nil, nil
@@ -672,17 +574,6 @@ func getExistUserByBindingRule(providerItem *object.ProviderItem, application *o
 				return nil, err
 			}
 			if user != nil && isEmailBindable(user) {
-				return user, nil
-			}
-		}
-
-		// Find existing user with phone number, only one the provider vouches for, like the email
-		if rule == "Phone" && userInfo.PhoneVerified {
-			user, err = object.GetUserByPhoneAndCountryCode(application.Organization, userInfo.Phone, userInfo.CountryCode)
-			if err != nil {
-				return nil, err
-			}
-			if user != nil {
 				return user, nil
 			}
 		}
@@ -714,6 +605,11 @@ func getUserByProvider(organization string, provider *object.Provider, providerI
 		return object.GetUserByThirdPartyLink(organization, provider.Name, providerId)
 	}
 	if provider.Category == "SAML" {
+		user, err := object.GetUserByThirdPartyLink(organization, provider.Name, providerId)
+		if err != nil || user != nil {
+			return user, err
+		}
+		// The NameID could be a name or an email
 		return object.GetUserByFields(organization, providerId)
 	}
 
@@ -722,57 +618,21 @@ func getUserByProvider(organization string, provider *object.Provider, providerI
 		return user, err
 	}
 
-	if provider.Type == "WeCom" && provider.SubType == "Internal" {
-		return object.GetUserByFieldIgnoreCase(organization, provider.Type, providerId)
-	}
-	// a member who signed in through another WeChat app of the same open platform account
-	if provider.Type == "WeChat" && len(extra) > 0 {
-		return object.GetUserByWechatUnionId(organization, extra[0]["wechat_unionid"])
-	}
 	return nil, nil
-}
-
-func checkUserFace(user *object.User, authForm *form.AuthForm, faceIdProvider *object.Provider, lang string) error {
-	if faceIdProvider == nil {
-		return object.CheckFaceId(user, authForm.FaceId, lang)
-	}
-
-	if !user.HasFaceIdImage() {
-		return errors.New(i18n.Translate(lang, "check:Face data does not exist, cannot log in"))
-	}
-
-	ok, err := user.CheckUserFace(authForm.FaceIdImage, faceIdProvider)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New(i18n.Translate(lang, "check:Face data mismatch"))
-	}
-	return nil
 }
 
 func linkUserByProvider(user *object.User, provider *object.Provider, providerId string) (bool, error) {
 	if object.IsFlexibleCustomProvider(provider.Type) {
 		return object.LinkFlexibleCustomAccount(user, provider.Name, providerId)
 	}
+	// a NameID that is no name or email is found by this link only, and not every SAML type has a user column
+	if provider.Category == "SAML" {
+		isLinked, err := object.LinkFlexibleCustomAccount(user, provider.Name, providerId)
+		if err != nil || provider.Type != "Custom" {
+			return isLinked, err
+		}
+	}
 	return object.LinkUserAccount(user, provider.Type, providerId)
-}
-
-// getSigninApplication returns the application signed in to, see object.GetSigninApplicationOfOrganization
-func getSigninApplication(id string, organization string) (*object.Application, error) {
-	application, err := object.GetApplication(id)
-	if err != nil {
-		return nil, err
-	}
-	return object.GetSigninApplicationOfOrganization(application, organization)
-}
-
-func getSigninApplicationByClientId(clientId string, organization string) (*object.Application, error) {
-	application, err := object.GetApplicationByClientId(clientId)
-	if err != nil {
-		return nil, err
-	}
-	return object.GetSigninApplicationOfOrganization(application, organization)
 }
 
 // Login ...
@@ -801,15 +661,24 @@ func (c *ApiController) Login() {
 	}
 	defer c.recordLoginMetric(&authForm)
 
+	// every method sets or uses the session, so another site must not be able to post here
+	if !c.checkCredentialedOrigin() {
+		return
+	}
+
 	verificationType := ""
 
 	// a magic link posts no username, the one-time token in the link is the credential.
 	// The passcode of a sign-in that already asked for MFA is answered further below
-	isMagicLinkSignin := authForm.SigninMethod == "Magic link" && c.getMfaUserSession() == ""
-	// a certificate (UKey) sign-in posts the ticket of /api/login/cert, or a certificate with its signature of a challenge
-	isCertSignin := authForm.SigninMethod == object.SigninMethodCertificate && c.getMfaUserSession() == ""
+	isMfaAnswer := authForm.Passcode != "" || authForm.RecoveryCode != ""
+	isMagicLinkSignin := authForm.SigninMethod == "Magic link" && !isMfaAnswer
 
-	if authForm.Username != "" || isMagicLinkSignin || isCertSignin {
+	// a new sign-in drops an MFA step that was left unfinished
+	if authForm.Username != "" || isMagicLinkSignin || authForm.Provider != "" {
+		c.DelSession(object.MfaSessionUserId)
+	}
+
+	if authForm.Username != "" || isMagicLinkSignin {
 		var user *object.User
 		if isMagicLinkSignin {
 			// the one-time link in the email is the credential, it proves the address
@@ -817,11 +686,9 @@ func (c *ApiController) Login() {
 			if err == nil {
 				verificationType = "email"
 			}
-		} else if isCertSignin {
-			user, err = c.checkCertSignin(&authForm)
-		} else if authForm.SigninMethod == "Face ID" {
+		} else if authForm.Password == "" {
 			var application *object.Application
-			application, err = getSigninApplication(fmt.Sprintf("admin/%s", authForm.Application), authForm.Organization)
+			application, err = object.GetApplication(fmt.Sprintf("admin/%s", authForm.Application))
 			if err != nil {
 				c.ResponseError(err.Error(), nil)
 				return
@@ -836,105 +703,46 @@ func (c *ApiController) Login() {
 				c.ResponseError(err.Error(), nil)
 				return
 			} else if user == nil {
-				c.ResponseError(fmt.Sprintf(c.T("general:The user: %s doesn't exist"), util.GetId(authForm.Organization, authForm.Username)))
-				return
-			}
-
-			if !application.IsFaceIdEnabled() {
-				c.ResponseError(c.T("auth:The login method: login with face is not enabled for the application"))
-				return
-			}
-
-			faceIdProvider, err := object.GetFaceIdProviderByApplication(util.GetId(application.Owner, application.Name), "false", c.GetAcceptLanguage())
-			if err != nil {
-				c.ResponseError(err.Error())
-				return
-			}
-
-			err = object.CheckFaceIdWithLimit(user, func() error { return checkUserFace(user, &authForm, faceIdProvider, c.GetAcceptLanguage()) }, c.GetAcceptLanguage())
-			if err != nil {
-				c.ResponseError(err.Error(), nil)
-				return
-			}
-		} else if authForm.Password == "" {
-			var application *object.Application
-			application, err = getSigninApplication(fmt.Sprintf("admin/%s", authForm.Application), authForm.Organization)
-			if err != nil {
-				c.ResponseError(err.Error(), nil)
-				return
-			}
-
-			if application == nil {
-				c.ResponseError(fmt.Sprintf(c.T("auth:The application: %s does not exist"), authForm.Application))
-				return
-			}
-
-			lookupUsername := getSigninLookupUsername(authForm.Username, authForm.CountryCode)
-			if user, err = object.GetUserByFieldsForSharedApp(application, authForm.Organization, lookupUsername); err != nil {
-				c.ResponseError(err.Error(), nil)
-				return
-			} else if user == nil {
 				c.answerCodeSigninSignup(application, &authForm)
 				return
 			}
 
-			verificationCodeType := object.GetVerifyType(authForm.Username)
-			if verificationCodeType == object.VerifyTypeEmail && !application.IsCodeSigninViaEmailEnabled() {
+			if !application.IsCodeSigninViaEmailEnabled() {
 				c.ResponseError(c.T("auth:The login method: login with email is not enabled for the application"))
 				return
 			}
-			if verificationCodeType == object.VerifyTypePhone && !application.IsCodeSigninViaSmsEnabled() {
-				c.ResponseError(c.T("auth:The login method: login with SMS is not enabled for the application"))
-				return
-			}
 
-			var checkDest string
-			if verificationCodeType == object.VerifyTypePhone {
-				authForm.CountryCode = user.GetCountryCode(authForm.CountryCode)
-				var ok bool
-				if checkDest, ok = util.GetE164Number(authForm.Username, authForm.CountryCode); !ok {
-					c.ResponseError(fmt.Sprintf(c.T("verification:Phone number is invalid in your region %s"), authForm.CountryCode))
-					return
-				}
-			} else if verificationCodeType == object.VerifyTypeEmail {
-				checkDest = authForm.Username
-			}
-
-			if !object.IsUserVerifyDest(user, checkDest, authForm.CountryCode) {
+			checkDest := authForm.Username
+			if !object.IsUserVerifyDest(user, checkDest) {
 				c.ResponseError(fmt.Sprintf(c.T("general:The user: %s doesn't exist"), util.GetId(authForm.Organization, authForm.Username)))
 				return
 			}
 
-			// check result through Email or Phone
 			err = object.CheckSigninCode(user, checkDest, authForm.Code, c.GetAcceptLanguage())
 			if err != nil {
-				c.ResponseError(fmt.Sprintf("%s - %s", verificationCodeType, err.Error()))
+				c.ResponseError(fmt.Sprintf("%s - %s", object.VerifyTypeEmail, err.Error()))
 				return
 			}
 
 			// disable the verification code
-			err = object.DisableVerificationCode(checkDest)
+			err = object.DisableVerificationCode(user.Owner, checkDest, object.LoginPurpose)
 			if err != nil {
 				c.ResponseError(err.Error(), nil)
 				return
 			}
 
-			if verificationCodeType == object.VerifyTypePhone {
-				verificationType = "sms"
-			} else {
-				verificationType = "email"
-				if !user.EmailVerified {
-					user.EmailVerified = true
-					_, err = object.UpdateUser(user.GetId(), user, []string{"email_verified"}, false)
-					if err != nil {
-						c.ResponseError(err.Error(), nil)
-						return
-					}
+			verificationType = "email"
+			if !user.EmailVerified {
+				user.EmailVerified = true
+				_, err = object.UpdateUser(user.GetId(), user, []string{"email_verified"}, false)
+				if err != nil {
+					c.ResponseError(err.Error(), nil)
+					return
 				}
 			}
 		} else {
 			var application *object.Application
-			application, err = getSigninApplication(fmt.Sprintf("admin/%s", authForm.Application), authForm.Organization)
+			application, err = object.GetApplication(fmt.Sprintf("admin/%s", authForm.Application))
 			if err != nil {
 				c.ResponseError(err.Error(), nil)
 				return
@@ -948,18 +756,13 @@ func (c *ApiController) Login() {
 			// by it, no matter which "signinMethod" the client claims. So the check can
 			// not be limited to signinMethod == "Password", otherwise an empty or unknown
 			// signinMethod would bypass the disabled password login
-			if authForm.SigninMethod == "LDAP" {
-				if !application.IsLdapEnabled() {
-					c.ResponseError(c.T("auth:The login method: login with LDAP is not enabled for the application"))
-					return
-				}
-			} else if !application.IsPasswordEnabled() {
+			if !application.IsPasswordEnabled() {
 				c.ResponseError(c.T("auth:The login method: login with password is not enabled for the application"))
 				return
 			}
 
 			clientIp := util.GetClientIpFromRequest(c.Ctx.Request)
-			lookupUsername := getSigninLookupUsername(authForm.Username, authForm.CountryCode)
+			lookupUsername := authForm.Username
 
 			var enableCaptcha bool
 			if enableCaptcha, err = object.CheckToEnableCaptcha(application, authForm.Organization, lookupUsername, clientIp); err != nil {
@@ -995,14 +798,6 @@ func (c *ApiController) Login() {
 				}
 			}
 
-			isSigninViaLdap := authForm.SigninMethod == "LDAP"
-			var isPasswordWithLdapEnabled bool
-			if authForm.SigninMethod == "Password" {
-				isPasswordWithLdapEnabled = application.IsPasswordWithLdapEnabled()
-			} else {
-				isPasswordWithLdapEnabled = false
-			}
-
 			if application.IsShared || len(application.ExternalUsers) > 0 || len(application.ExternalGroups) > 0 {
 				var resolvedUser *object.User
 				resolvedUser, err = object.GetUserByFieldsForSharedApp(application, authForm.Organization, lookupUsername)
@@ -1019,23 +814,7 @@ func (c *ApiController) Login() {
 				}
 			}
 
-			err = object.CheckCredentialStuffing(authForm.Organization, clientIp, c.GetAcceptLanguage())
-			if err == nil {
-				_, passwordSpan := c.traceStep("signin.password", attribute.String("casdoor.organization", authForm.Organization), attribute.Bool("casdoor.ldap", isSigninViaLdap))
-				user, err = object.CheckUserPassword(authForm.Organization, lookupUsername, password, c.GetAcceptLanguage(), enableCaptcha, isSigninViaLdap, isPasswordWithLdapEnabled)
-				tracing.End(passwordSpan, err)
-				if err != nil && !isSigninViaLdap {
-					// a user imported without a password signs in with the one of the old system
-					if migratedUser, migrateErr := object.MigratePasswordOnSignin(authForm.Organization, lookupUsername, password); migrateErr == nil && migratedUser != nil {
-						user, err = migratedUser, nil
-					}
-				}
-				if err != nil {
-					object.RecordCredentialStuffingFailure(authForm.Organization, clientIp, lookupUsername)
-				} else if !isSigninViaLdap && user.Ldap == "" {
-					object.MarkWeakPasswordOnSignin(user, password)
-				}
-			}
+			user, err = object.CheckUserPassword(authForm.Organization, lookupUsername, password, c.GetAcceptLanguage(), enableCaptcha)
 		}
 
 		if err != nil {
@@ -1043,7 +822,7 @@ func (c *ApiController) Login() {
 			return
 		} else {
 			var application *object.Application
-			application, err = getSigninApplication(fmt.Sprintf("admin/%s", authForm.Application), authForm.Organization)
+			application, err = object.GetApplication(fmt.Sprintf("admin/%s", authForm.Application))
 			if err != nil {
 				c.ResponseError(err.Error())
 				return
@@ -1061,7 +840,8 @@ func (c *ApiController) Login() {
 				return
 			}
 
-			if checkMfaEnable(c, user, organization, verificationType) {
+			// checkMfaEnable() can sign the user in for the MFA setup page
+			if !c.checkApplicationSignin(application, user) || checkMfaEnable(c, user, organization, verificationType) {
 				return
 			}
 
@@ -1072,13 +852,13 @@ func (c *ApiController) Login() {
 	} else if authForm.Provider != "" {
 		var application *object.Application
 		if authForm.ClientId != "" {
-			application, err = getSigninApplicationByClientId(authForm.ClientId, authForm.Organization)
+			application, err = object.GetApplicationByClientId(authForm.ClientId)
 			if err != nil {
 				c.ResponseError(err.Error())
 				return
 			}
 		} else {
-			application, err = getSigninApplication(fmt.Sprintf("admin/%s", authForm.Application), authForm.Organization)
+			application, err = object.GetApplication(fmt.Sprintf("admin/%s", authForm.Application))
 			if err != nil {
 				c.ResponseError(err.Error())
 				return
@@ -1095,6 +875,28 @@ func (c *ApiController) Login() {
 		if err != nil {
 			c.ResponseError(c.T(err.Error()))
 			return
+		}
+
+		// a link changes the signed-in user, so the rules of that user's organization apply
+		if authForm.Method != "signup" && authForm.Method != "signin" && c.GetSessionUsername() != "" {
+			var sessionUser *object.User
+			sessionUser, err = object.GetUser(c.GetSessionUsername())
+			if err != nil {
+				c.ResponseError(err.Error())
+				return
+			}
+			if sessionUser == nil {
+				c.ResponseError(fmt.Sprintf(c.T("general:The user: %s doesn't exist"), c.GetSessionUsername()))
+				return
+			}
+			if !c.checkUserOfApplication(sessionUser, application) {
+				return
+			}
+			organization, err = object.GetOrganizationByUser(sessionUser)
+			if err != nil {
+				c.ResponseError(err.Error())
+				return
+			}
 		}
 
 		var provider *object.Provider
@@ -1134,11 +936,7 @@ func (c *ApiController) Login() {
 			idpInfo.CodeVerifier = authForm.CodeVerifier
 			idpInfo.State = authForm.CallbackState
 			var idProvider idp.IdProvider
-			if provider.Type == object.ProviderTypePlugin {
-				idProvider, err = object.GetPluginIdProvider(provider, authForm.RedirectUri)
-			} else {
-				idProvider, err = idp.GetIdProvider(idpInfo, authForm.RedirectUri)
-			}
+			idProvider, err = idp.GetIdProvider(idpInfo, authForm.RedirectUri)
 			if err != nil {
 				c.ResponseError(err.Error())
 				return
@@ -1150,21 +948,15 @@ func (c *ApiController) Login() {
 
 			setHttpClient(idProvider, provider)
 
+			// the browser side checks that it started this sign-in (authNonce in web/src/auth/Util.ts)
 			stateApplicationName := strings.Split(authForm.State, "-org-")[0]
-			if authForm.State != conf.GetConfigString("authState") && stateApplicationName != application.Name {
-				c.ResponseError(fmt.Sprintf(c.T("auth:State expected: %s, but got: %s"), conf.GetConfigString("authState"), authForm.State))
-				return
-			}
-
-			if provider.Type == "WeChat" && !idp.IsWechatTicketOfProvider(authForm.Code, provider.Name) {
-				c.ResponseError(c.T("auth:Invalid token"))
+			if stateApplicationName != application.Name {
+				c.ResponseError(fmt.Sprintf(c.T("auth:State expected: %s, but got: %s"), application.Name, authForm.State))
 				return
 			}
 
 			// https://github.com/golang/oauth2/issues/123#issuecomment-103715338
-			_, tokenSpan := c.traceStep("signin.provider.token", attribute.String("casdoor.provider", provider.Name), attribute.String("casdoor.provider_type", provider.Type))
 			token, err = idProvider.GetToken(authForm.Code)
-			tracing.End(tokenSpan, err)
 			if err != nil {
 				c.ResponseError(err.Error())
 				return
@@ -1175,21 +967,10 @@ func (c *ApiController) Login() {
 				return
 			}
 
-			_, userInfoSpan := c.traceStep("signin.provider.userinfo", attribute.String("casdoor.provider", provider.Name))
 			userInfo, err = idProvider.GetUserInfo(token)
-			tracing.End(userInfoSpan, err)
 			if err != nil {
 				c.ResponseError(fmt.Sprintf(c.T("auth:Failed to login in: %s"), err.Error()))
 				return
-			}
-
-			// Apple's name only arrives in the form_post callback, and unsigned, so it
-			// may set the display name but never the username or email used for binding
-			if provider.Type == "Apple" {
-				appleDisplayName := takeAppleDisplayNameCookie(c.Ctx)
-				if appleDisplayName != "" {
-					userInfo.DisplayName = appleDisplayName
-				}
 			}
 
 			if provider.EmailRegex != "" {
@@ -1203,18 +984,25 @@ func (c *ApiController) Login() {
 					return
 				}
 			}
+
+			if isCanonicalEmailProvider(provider, organization) {
+				if err = canonicalizeUserInfo(provider, organization, userInfo); err != nil {
+					c.ResponseError(fmt.Sprintf(c.T("auth:Failed to login in: %s"), err.Error()))
+					return
+				}
+			}
 		}
 
 		if authForm.Method == "signup" || authForm.Method == "signin" {
+			// "Can signin" only hides the button in the browser. A signup of an existing account is a sign-in too
+			notEnabled := fmt.Sprintf(c.T("auth:The provider: %s is not enabled for the application"), provider.Name)
+			if authForm.Method == "signin" && !providerItem.CanSignIn {
+				c.ResponseError(notEnabled)
+				return
+			}
+
 			user := &object.User{}
-			if provider.Category == "SAML" && !object.IsFlexibleCustomProvider(provider.Type) {
-				// The userInfo.Id is the NameID in SAML response, it could be name / email / phone
-				user, err = object.GetUserByFields(application.Organization, userInfo.Id)
-				if err != nil {
-					c.ResponseError(err.Error())
-					return
-				}
-			} else if provider.Category == "OAuth" || object.IsFlexibleCustomProvider(provider.Type) {
+			if provider.Category == "OAuth" || provider.Category == "SAML" || object.IsFlexibleCustomProvider(provider.Type) {
 				user, err = getUserByProvider(application.Organization, provider, userInfo.Id, userInfo.Extra)
 				if err != nil {
 					c.ResponseError(err.Error())
@@ -1223,6 +1011,11 @@ func (c *ApiController) Login() {
 			}
 
 			if user != nil && !user.IsDeleted {
+				if !providerItem.CanSignIn {
+					c.ResponseError(notEnabled)
+					return
+				}
+
 				// Sign in via OAuth (want to sign up but already have account)
 				// sync info from 3rd-party if possible
 				_, err = object.SetUserOAuthProperties(organization, user, provider.Type, userInfo, token, provider.UserMapping)
@@ -1231,7 +1024,7 @@ func (c *ApiController) Login() {
 					return
 				}
 
-				if checkMfaEnable(c, user, organization, verificationType) {
+				if !c.checkApplicationSignin(application, user) || checkMfaEnable(c, user, organization, verificationType) {
 					return
 				}
 
@@ -1246,6 +1039,18 @@ func (c *ApiController) Login() {
 					return
 				}
 
+				if user != nil && !providerItem.CanSignIn {
+					c.ResponseError(notEnabled)
+					return
+				}
+
+				if user != nil && isCanonicalEmailProvider(provider, organization) {
+					if err = checkCanonicalBinding(user, provider, userInfo); err != nil {
+						c.ResponseError(err.Error())
+						return
+					}
+				}
+
 				if user == nil {
 					if !application.EnableSignUp || !application.IsSignupAllowedFor(application.Organization) {
 						c.ResponseError(fmt.Sprintf(c.T("auth:The account for provider: %s and username: %s (%s) does not exist and is not allowed to sign up as new account, please contact your IT support"), provider.Type, userInfo.Username, userInfo.DisplayName))
@@ -1258,7 +1063,7 @@ func (c *ApiController) Login() {
 					}
 
 					// Check and validate invitation code
-					invitation, msg := object.CheckInvitationCode(application, organization, &authForm, c.GetAcceptLanguage())
+					invitation, msg := checkProviderInvitationCode(application, organization, provider, userInfo, authForm, c.GetAcceptLanguage())
 					if msg != "" {
 						c.ResponseError(msg)
 						return
@@ -1270,7 +1075,7 @@ func (c *ApiController) Login() {
 
 					userInfo.Email = strings.ToLower(userInfo.Email)
 
-					// an organization must not end up with two users sharing an email or a phone,
+					// an organization must not end up with two users sharing an email,
 					// the binding rule of the provider decides whether they are the same person
 					if userInfo.Email != "" {
 						var emailUser *object.User
@@ -1281,19 +1086,6 @@ func (c *ApiController) Login() {
 						}
 						if emailUser != nil {
 							c.ResponseError(c.T("check:Email already exists"))
-							return
-						}
-					}
-
-					if userInfo.Phone != "" {
-						var phoneUser *object.User
-						phoneUser, err = object.GetUserByPhoneAndCountryCode(application.Organization, userInfo.Phone, userInfo.CountryCode)
-						if err != nil {
-							c.ResponseError(err.Error())
-							return
-						}
-						if phoneUser != nil {
-							c.ResponseError(c.T("check:Phone already exists"))
 							return
 						}
 					}
@@ -1332,25 +1124,17 @@ func (c *ApiController) Login() {
 						return
 					}
 
-					userId := userInfo.Id
-					if userId == "" {
-						userId = util.GenerateId()
-					}
-
 					user = &object.User{
 						Owner:             application.Organization,
 						Name:              userInfo.Username,
 						CreatedTime:       util.GetCurrentTime(),
-						Id:                userId,
+						Id:                util.GenerateId(),
 						Type:              "normal-user",
 						DisplayName:       userInfo.DisplayName,
 						Avatar:            userInfo.AvatarUrl,
 						Address:           []string{},
 						Email:             userInfo.Email,
 						EmailVerified:     userInfo.EmailVerified,
-						Phone:             userInfo.Phone,
-						CountryCode:       userInfo.CountryCode,
-						Region:            userInfo.CountryCode,
 						Language:          authForm.Language,
 						Score:             initScore,
 						IsAdmin:           false,
@@ -1378,7 +1162,7 @@ func (c *ApiController) Login() {
 					}
 
 					var affected bool
-					affected, err = object.AddUser(user, c.GetAcceptLanguage())
+					affected, err = object.AddUserWithInvitation(user, invitation, c.GetAcceptLanguage())
 					if err != nil {
 						c.ResponseError(err.Error())
 						return
@@ -1387,16 +1171,6 @@ func (c *ApiController) Login() {
 					if !affected {
 						c.ResponseError(fmt.Sprintf(c.T("auth:Failed to create user, user information is invalid: %s"), util.StructToJson(user)))
 						return
-					}
-
-					// Increment invitation usage count
-					if invitation != nil {
-						invitation.UsedCount += 1
-						_, err = object.UpdateInvitation(invitation.GetId(), invitation, c.GetAcceptLanguage())
-						if err != nil {
-							c.ResponseError(err.Error())
-							return
-						}
 					}
 				}
 
@@ -1413,7 +1187,7 @@ func (c *ApiController) Login() {
 					return
 				}
 
-				if checkMfaEnable(c, user, organization, verificationType) {
+				if !c.checkApplicationSignin(application, user) || checkMfaEnable(c, user, organization, verificationType) {
 					return
 				}
 
@@ -1427,10 +1201,6 @@ func (c *ApiController) Login() {
 			}
 			// resp = &Response{Status: "ok", Msg: "", Data: res}
 		} else { // authForm.Method == "link"
-			if !c.checkCredentialedOrigin() {
-				return
-			}
-
 			userId := c.GetSessionUsername()
 			if userId == "" {
 				c.ResponseError(fmt.Sprintf(c.T("general:The user: %s doesn't exist"), util.GetId(application.Organization, userInfo.Id)), userInfo)
@@ -1438,7 +1208,7 @@ func (c *ApiController) Login() {
 			}
 
 			var oldUser *object.User
-			oldUser, err = getUserByProvider(application.Organization, provider, userInfo.Id, userInfo.Extra)
+			oldUser, err = getUserByProvider(organization.Name, provider, userInfo.Id, userInfo.Extra)
 			if err != nil {
 				c.ResponseError(err.Error())
 				return
@@ -1453,7 +1223,7 @@ func (c *ApiController) Login() {
 
 			if oldUser != nil {
 				// the provider sign-in proved the other account too, so offer to merge it into this one
-				if user != nil && oldUser.Name != user.Name && object.GetUserMergeError(oldUser, user, c.GetAcceptLanguage()) == "" {
+				if user != nil && oldUser.Name != user.Name && !oldUser.IsMfaEnabled() && object.GetUserMergeError(oldUser, user, c.GetAcceptLanguage()) == "" {
 					c.setPendingUserMerge(oldUser, provider.Name)
 					c.ResponseOk(map[string]interface{}{"merge": true, "name": oldUser.Name, "displayName": oldUser.DisplayName})
 					return
@@ -1461,6 +1231,18 @@ func (c *ApiController) Login() {
 
 				c.ResponseError(fmt.Sprintf(c.T("auth:The account for provider: %s and username: %s (%s) is already linked to another account: %s (%s)"), provider.Type, userInfo.Username, userInfo.DisplayName, oldUser.Name, oldUser.DisplayName))
 				return
+			}
+
+			// a canonical account links only to the user it signs in as, and only as its first account
+			if user != nil && isCanonicalEmailProvider(provider, organization) {
+				if !strings.EqualFold(user.Email, userInfo.Email) {
+					c.ResponseError(fmt.Sprintf("this %s account signs in as %s, not as %s", provider.Type, userInfo.Email, user.Email))
+					return
+				}
+				if err = checkCanonicalBinding(user, provider, userInfo); err != nil {
+					c.ResponseError(err.Error())
+					return
+				}
 			}
 
 			// sync info from 3rd-party if possible
@@ -1483,7 +1265,7 @@ func (c *ApiController) Login() {
 				resp = &Response{Status: "error", Msg: "Failed to link user account", Data: isLinked}
 			}
 		}
-	} else if c.getMfaUserSession() != "" {
+	} else if isMfaAnswer && c.getMfaUserSession() != "" {
 		var user *object.User
 		user, err = object.GetUser(c.getMfaUserSession())
 		if err != nil {
@@ -1497,9 +1279,9 @@ func (c *ApiController) Login() {
 
 		var application *object.Application
 		if authForm.ClientId == "" {
-			application, err = getSigninApplication(fmt.Sprintf("admin/%s", authForm.Application), authForm.Organization)
+			application, err = object.GetApplication(fmt.Sprintf("admin/%s", authForm.Application))
 		} else {
-			application, err = getSigninApplicationByClientId(authForm.ClientId, authForm.Organization)
+			application, err = object.GetApplicationByClientId(authForm.ClientId)
 		}
 		if err != nil {
 			c.ResponseError(err.Error())
@@ -1523,7 +1305,6 @@ func (c *ApiController) Login() {
 				c.ResponseError("Invalid multi-factor authentication type")
 				return
 			}
-			user.CountryCode = user.GetCountryCode(user.CountryCode)
 			mfaProps := user.GetMfaProps(authForm.MfaType, false)
 			if !mfaProps.Enabled {
 				c.ResponseError("Invalid multi-factor authentication type")
@@ -1535,20 +1316,17 @@ func (c *ApiController) Login() {
 				return
 			}
 
-			_, mfaSpan := c.traceStep("signin.mfa", attribute.String("casdoor.mfa_type", authForm.MfaType))
 			err = object.VerifyMfaWithLimit(user, func() error { return c.verifyMfaPasscode(user, mfaUtil, authForm.Passcode) }, c.GetAcceptLanguage())
-			tracing.End(mfaSpan, err)
 			if err != nil {
 				c.responseSigninError(err, object.SigninReasonMfaFailed)
 				return
 			}
 
-			if authForm.EnableMfaRemember {
+			if authForm.EnableMfaRemember && organization.MfaRememberInHours > 0 {
 				mfaRememberInSeconds := organization.MfaRememberInHours * 3600
 				currentTime := util.String2Time(util.GetCurrentTime())
 				duration := time.Duration(mfaRememberInSeconds) * time.Second
-				user.MfaRememberDeadline = util.Time2String(currentTime.Add(duration))
-				_, err = object.UpdateUser(user.GetId(), user, []string{"mfa_remember_deadline"}, user.IsAdmin)
+				err = object.SetMfaRememberDeadline(user, util.Time2String(currentTime.Add(duration)))
 				if err != nil {
 					c.ResponseError(err.Error())
 					return
@@ -1560,18 +1338,24 @@ func (c *ApiController) Login() {
 				}
 			}
 			c.SetSession("verificationCodeType", "")
-		} else if authForm.RecoveryCode != "" {
+		} else {
 			err = object.VerifyMfaWithLimit(user, func() error { return object.MfaRecover(user, authForm.RecoveryCode) }, c.GetAcceptLanguage())
 			if err != nil {
 				c.responseSigninError(err, object.SigninReasonMfaFailed)
 				return
 			}
-		} else {
-			c.ResponseError("missing passcode or recovery code")
-			return
+
+			// forget the removed type, otherwise every sign-in would use up another recovery code
+			if !user.HasMfaFactor() {
+				err = object.DisabledMultiFactorAuth(user)
+				if err != nil {
+					c.ResponseError(err.Error())
+					return
+				}
+			}
 		}
 
-		if c.promptMfaSetupAfterMfa(user) {
+		if !c.checkApplicationSignin(application, user) || c.promptMfaSetupAfterMfa(user) {
 			return
 		}
 
@@ -1583,7 +1367,7 @@ func (c *ApiController) Login() {
 		if c.GetSessionUsername() != "" {
 			// user already signed in to Casdoor, so let the user click the avatar button to do the quick sign-in
 			var application *object.Application
-			application, err = getSigninApplication(fmt.Sprintf("admin/%s", authForm.Application), authForm.Organization)
+			application, err = object.GetApplication(fmt.Sprintf("admin/%s", authForm.Application))
 			if err != nil {
 				c.ResponseError(err.Error())
 				return
@@ -1595,13 +1379,6 @@ func (c *ApiController) Login() {
 			}
 
 			// the application's own idle timeout: an idle Casdoor session can't sign in to it without the password again
-			if application.InactiveTimeoutMinutes > 0 && edition.Has(edition.Commercial) {
-				if previousTime, ok := c.Ctx.Input.GetData("previousRequestTime").(time.Time); ok && time.Since(previousTime) > time.Duration(application.InactiveTimeoutMinutes)*time.Minute {
-					c.ClearUserSession()
-					c.ResponseError(fmt.Sprintf(c.T("auth:Timeout for inactivity of %d minutes"), application.InactiveTimeoutMinutes))
-					return
-				}
-			}
 
 			if authForm.Provider == "" {
 				authForm.Provider = authForm.ProviderBack
@@ -1637,6 +1414,9 @@ func (c *ApiController) Login() {
 			resp = c.HandleLoggedIn(application, user, &authForm)
 
 			c.Ctx.Input.SetParam("recordUserId", user.GetId())
+		} else if isMfaAnswer {
+			c.ResponseError(c.T("auth:Please sign in again"))
+			return
 		} else {
 			c.ResponseError(fmt.Sprintf(c.T("auth:Unknown authentication type (not password or provider), form = %s"), util.StructToJson(authForm)))
 			return
@@ -1743,129 +1523,6 @@ func (c *ApiController) HandleSamlLogin() {
 	c.Redirect(targetUrl, http.StatusSeeOther)
 }
 
-// HandleOfficialAccountEvent ...
-// @Tag System API
-// @Title HandleOfficialAccountEvent
-// @Description Handle WeChat Official Account webhook event
-// @Param   signature query string false "WeChat signature"
-// @Param   timestamp query string false "WeChat timestamp"
-// @Param   nonce     query string false "WeChat nonce"
-// @router /webhook [POST]
-// @Success 200 {object} controllers.Response The Response object
-func (c *ApiController) HandleOfficialAccountEvent() {
-	if c.Ctx.Request.Method == "GET" {
-		s := c.Ctx.Request.FormValue("echostr")
-		echostr, _ := strconv.Atoi(s)
-		c.SetData(echostr)
-		c.ServeJSON()
-		return
-	}
-	respBytes, err := io.ReadAll(c.Ctx.Request.Body)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-	signature := c.Ctx.Input.Query("signature")
-	timestamp := c.Ctx.Input.Query("timestamp")
-	nonce := c.Ctx.Input.Query("nonce")
-	var data struct {
-		MsgType      string `xml:"MsgType"`
-		Event        string `xml:"Event"`
-		EventKey     string `xml:"EventKey"`
-		FromUserName string `xml:"FromUserName"`
-		Ticket       string `xml:"Ticket"`
-	}
-	err = xml.Unmarshal(respBytes, &data)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-	if strings.ToUpper(data.Event) != "SCAN" && strings.ToUpper(data.Event) != "SUBSCRIBE" {
-		c.Ctx.WriteString("")
-		return
-	}
-	if data.Ticket == "" {
-		c.ResponseError("empty ticket")
-		return
-	}
-
-	providerId := data.EventKey
-	provider, err := object.GetProvider(providerId)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-	if provider == nil {
-		c.ResponseError(fmt.Sprintf(c.T("auth:The provider: %s does not exist"), providerId))
-		return
-	}
-
-	if provider.Type != "WeChat" || provider.Content == "" || !idp.VerifyWechatSignature(provider.Content, nonce, timestamp, signature) {
-		c.ResponseError("invalid signature")
-		return
-	}
-
-	idp.Lock.Lock()
-	if idp.WechatCacheMap == nil {
-		idp.WechatCacheMap = make(map[string]idp.WechatCacheMapValue)
-	}
-	idp.WechatCacheMap[data.Ticket] = idp.WechatCacheMapValue{
-		IsScanned:     true,
-		WechatUnionId: data.FromUserName,
-		ProviderName:  provider.Name,
-	}
-	idp.Lock.Unlock()
-
-	c.Ctx.WriteString("")
-}
-
-// GetWebhookEventType ...
-// @Tag System API
-// @Title GetWebhookEventType
-// @router /get-webhook-event [GET]
-// @Param   ticket     query    string  true        "The eventId of QRCode"
-// @Success 200 {object} controllers.Response The Response object
-func (c *ApiController) GetWebhookEventType() {
-	ticket := c.Ctx.Input.Query("ticket")
-
-	idp.Lock.RLock()
-	_, ok := idp.WechatCacheMap[ticket]
-	idp.Lock.RUnlock()
-	if !ok {
-		c.ResponseError("ticket not found")
-		return
-	}
-
-	c.ResponseOk("SCAN", ticket)
-}
-
-// GetQRCode
-// @Tag System API
-// @Title GetWechatQRCode
-// @router /get-qrcode [GET]
-// @Param   id     query    string  true        "The id ( owner/name ) of provider"
-// @Success 200 {object} controllers.Response The Response object
-func (c *ApiController) GetQRCode() {
-	providerId := c.Ctx.Input.Query("id")
-	provider, err := object.GetProvider(providerId)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-	if provider == nil {
-		c.ResponseError(fmt.Sprintf(c.T("auth:The provider: %s does not exist"), providerId))
-		return
-	}
-
-	code, ticket, err := idp.GetWechatOfficialAccountQRCode(provider.ClientId2, provider.ClientSecret2, providerId)
-	if err != nil {
-		c.ResponseError(err.Error())
-		return
-	}
-
-	c.ResponseOk(code, ticket)
-}
-
 // GetCaptchaStatus
 // @Title GetCaptchaStatus
 // @Tag Token API
@@ -1910,8 +1567,6 @@ func (c *ApiController) Callback() {
 	code := c.GetString("code")
 	state := c.GetString("state")
 
-	setAppleDisplayNameCookie(c.Ctx, getAppleDisplayName(c.GetString("user")))
-
 	frontendCallbackUrl := fmt.Sprintf("%s/callback?code=%s&state=%s", conf.GetBasePath(), url.QueryEscape(code), url.QueryEscape(state))
 	c.Ctx.Redirect(http.StatusFound, frontendCallbackUrl)
 }
@@ -1930,6 +1585,16 @@ func (c *ApiController) DeviceAuth() {
 	resource := c.Ctx.Input.Query("resource")
 	if clientId == "" {
 		c.responseDeviceAuthError(object.InvalidRequest, "missing client_id")
+		return
+	}
+
+	// both are kept in memory for every open request, the limits are their database columns
+	if len(scope) > 300 {
+		c.responseDeviceAuthError(object.InvalidScope, "scope is too long")
+		return
+	}
+	if len(resource) > 255 {
+		c.responseDeviceAuthError(object.InvalidTarget, "resource is too long")
 		return
 	}
 
@@ -1952,6 +1617,18 @@ func (c *ApiController) DeviceAuth() {
 
 	if !application.HasSigninMethod("Device login") {
 		c.responseDeviceAuthError(object.UnauthorizedClient, "device login is not enabled for this application")
+		return
+	}
+
+	if _, ok := object.IsScopeValidAndExpand(scope, application); !ok {
+		c.responseDeviceAuthError(object.InvalidScope, "the requested scope is invalid or not defined in the application")
+		return
+	}
+
+	// the endpoint needs no login, so the number of open requests is limited too
+	client := util.GetClientNetwork(c.Ctx.Request)
+	if object.HasTooManyDeviceAuths(client) || object.IsDeviceAuthMapFull() {
+		c.responseDeviceAuthError("temporarily_unavailable", "too many open device login requests, try again later")
 		return
 	}
 
@@ -1986,6 +1663,7 @@ func (c *ApiController) DeviceAuth() {
 		RequestAt:     time.Now(),
 		Status:        object.DeviceAuthStatusPending,
 		ExpiresIn:     expiresIn,
+		Client:        client,
 	}
 
 	userAuthCache := object.DeviceAuthCache{

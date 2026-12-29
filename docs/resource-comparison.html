@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zitadel vs Casdoor</title>
+<style>
+:root { --bg:#fbfbfa; --fg:#1d1f21; --muted:#5f6670; --line:#e2e4e8; --card:#fff; --accent:#2f6feb; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; --code:#f2f3f5; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1115; --fg:#e6e8eb; --muted:#9aa3ad; --line:#2a2f37; --card:#161a20; --accent:#6ea0ff; --ok:#4ac26b; --warn:#d4a72c; --bad:#ff6b6b; --code:#1d2229; } }
+:root[data-theme="dark"] { --bg:#0f1115; --fg:#e6e8eb; --muted:#9aa3ad; --line:#2a2f37; --card:#161a20; --accent:#6ea0ff; --ok:#4ac26b; --warn:#d4a72c; --bad:#ff6b6b; --code:#1d2229; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:900px; margin:0 auto; padding:32px 16px 64px; }
+h1 { font-size:28px; margin:0 0 4px; }
+h2 { font-size:19px; margin:36px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+h3 { font-size:15px; margin:20px 0 6px; }
+p.sub { color:var(--muted); margin:0 0 20px; }
+code, pre { font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:var(--code); border-radius:4px; }
+code { padding:1px 5px; overflow-wrap:anywhere; }
+pre { padding:12px 14px; overflow-x:auto; }
+table { width:100%; border-collapse:collapse; margin:8px 0; font-size:14px; }
+th, td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-weight:600; }
+.wrap { overflow-x:auto; }
+td:first-child code, td:last-child code { white-space:nowrap; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:12px 0; }
+.ask { border-left:4px solid var(--warn); }
+.ok { color:var(--ok); font-weight:600; } .warn { color:var(--warn); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+.tag { display:inline-block; font-size:12px; font-weight:600; padding:0 6px; border-radius:4px; border:1px solid var(--line); color:var(--muted); }
+ul, ol { padding-left:22px; } li { margin:3px 0; }
+a { color:var(--accent); }
+h2[id], h3[id] { scroll-margin-top:16px; }
+/* collapsible left nav: open by default from 1200px, closed below; the checkbox flips the default */
+.navt { position:absolute; opacity:0; pointer-events:none; }
+.navbtn { position:fixed; top:12px; left:12px; z-index:30; width:36px; height:36px; display:grid; place-items:center; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer; font-size:18px; line-height:1; }
+.navbtn:hover { border-color:var(--accent); }
+.navt:focus-visible + .navbtn { outline:2px solid var(--accent); outline-offset:2px; }
+nav.toc { position:fixed; top:0; bottom:0; left:0; z-index:20; width:250px; overflow-y:auto; padding:60px 10px 24px 14px; background:var(--card); border-right:1px solid var(--line); font-size:14px; transition:transform .2s ease; }
+nav.toc b { display:block; padding:0 8px 6px; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+nav.toc a { display:block; padding:3px 8px; border-radius:4px; color:var(--fg); text-decoration:none; }
+nav.toc a:hover { background:var(--code); }
+nav.toc a.sub { padding-left:22px; color:var(--muted); font-size:13px; }
+@media (min-width:1200px) {
+  .navt:checked ~ nav.toc { transform:translateX(-100%); }
+  .navt:not(:checked) ~ main { margin-left:max(266px, calc((100vw - 900px) / 2)); }
+}
+@media (max-width:1199px) {
+  main { padding-top:60px; }
+  nav.toc { transform:translateX(-100%); box-shadow:0 0 24px rgba(0,0,0,.25); }
+  .navt:checked ~ nav.toc { transform:none; }
+}
+@media (prefers-reduced-motion: reduce) { nav.toc { transition:none; } }
+td.n, th.n { text-align:right; white-space:nowrap; }
+nav.toc .pages { margin:0 0 14px; padding-bottom:10px; border-bottom:1px solid var(--line); }
+nav.toc .pages a.cur { font-weight:600; background:var(--code); }
+ol.steps > li { margin:6px 0; }
+</style>
+</head>
+<body>
+<input type="checkbox" id="navt" class="navt" aria-label="Show or hide contents">
+<label for="navt" class="navbtn" title="Contents" aria-hidden="true">&#9776;</label>
+<nav class="toc" aria-label="Contents">
+<b>Pages</b>
+<div class="pages">
+<a href="deploy.html">Deploy</a>
+<a href="postgres.html">Minimal Postgres</a>
+<a class="cur" aria-current="page" href="resource-comparison.html">Zitadel vs Casdoor</a>
+</div>
+<b>Contents</b>
+<a href="#setup">Setup</a>
+<a href="#differ">How they differ</a>
+<a href="#idle">Idle</a>
+<a href="#load">Under load</a>
+<a href="#sqlite">Casdoor: SQLite or Postgres</a>
+<a href="#startup">Startup</a>
+<a href="#kubesolo">In KubeSolo</a>
+<a href="#choosing">Choosing between them</a>
+<a href="#unverified">Not verified</a>
+</nav>
+<script>
+// narrow screens: close the overlay nav after following a link
+document.querySelectorAll('nav.toc a').forEach(a => a.addEventListener('click', () => {
+  if (matchMedia('(max-width:1199px)').matches) document.getElementById('navt').checked = false;
+}));
+</script>
+<main>
+<h1>Zitadel vs Casdoor</h1>
+<p class="sub">Two self-hosted IdPs on one shared, minimal Postgres, measured side by side · 2026-11-11 · <code>ghcr.io/zitadel/zitadel:v4.20.2</code>, <code>casbin/casdoor:v4.27.1</code>, <code>postgres:17-alpine</code> on Docker in WSL2 (8 CPUs, 15.6 GB) · source read at tags v4.20.2 and v4.27.1</p>
+
+<div class="card"><b>Summary.</b> Idle, Casdoor needs about a third of Zitadel's memory: <b>23 MiB against 77 MiB</b> for the server, ~39 against ~90 MiB counting each one's Postgres connections. Under the same load Zitadel peaked at <b>143 MiB</b>, Casdoor at <b>61 MiB</b>. Zitadel's logins and user creation cost <b>~13× the CPU</b>, but only because it hashes passwords with bcrypt cost 14 against Casdoor's 10; at cost 10 Zitadel's logins cost the same CPU and less database time. Casdoor also runs on SQLite (or MySQL, MSSQL); Zitadel only on Postgres.</div>
+
+<h2 id="setup">Setup</h2>
+<p>One Docker Compose project with the Postgres tuning, role layout and Zitadel pool of the tiny-k8s <code>platform</code> stack. It was not part of this repo and has since been removed; Casdoor now runs in KubeSolo (<a href="#kubesolo">below</a>).</p>
+<div class="wrap"><table>
+<tr><th>Service</th><th>Limits</th><th>Database access</th></tr>
+<tr><td>Postgres 17</td><td><code>mem_limit 128m</code>; shared_buffers 24 MB, 40 connections, no JIT or parallel workers</td><td>one role per app: no superuser, createdb or createrole; owns only its database; <code>CONNECT</code> revoked from <code>PUBLIC</code></td></tr>
+<tr><td>Zitadel</td><td><code>mem_limit 256m</code>, <code>GOMEMLIMIT 160MiB</code>; pool 6 open / 2 idle / 1 min</td><td>role <code>zitadel</code>; a one-shot <code>zitadel init zitadel</code> creates the schemas, then <code>start-from-setup</code></td></tr>
+<tr><td>Casdoor</td><td><code>mem_limit 256m</code>, <code>GOMEMLIMIT 160MiB</code> (as Zitadel)</td><td>role <code>casdoor</code>; <code>--createDatabase</code> defaults to false (<code>object/ormer.go:53</code>), so it never needs to create a database</td></tr>
+</table></div>
+<p>A fresh stack needs Zitadel's data directory owned by uid 1000: otherwise Zitadel can't write its machine-user token, setup stops halfway, and only a wipe of the Postgres data recovers it.</p>
+
+<h2 id="differ">How they differ</h2>
+<div class="wrap"><table>
+<tr><th></th><th>Zitadel</th><th>Casdoor</th></tr>
+<tr><td>Go code (non-test, non-generated)</td><td>~320k lines, 2,292 files</td><td>~127k lines, 555 files</td></tr>
+<tr><td>Image</td><td>54.1 MB, distroless (no shell)</td><td>58 MB, Alpine (shell, curl)</td></tr>
+<tr><td>Databases</td><td>Postgres only since v3; a CockroachDB connector remains for <code>zitadel mirror</code> migrations</td><td>MySQL, Postgres, SQLite, MSSQL via xorm (<code>object/ormer.go:30-36</code>)</td></tr>
+<tr><td>Data model</td><td>event-sourced: every change is an event, read models are projections built by background workers</td><td>plain tables through an ORM; 58 tables on Postgres after first start</td></tr>
+<tr><td>Password hash default</td><td>bcrypt cost 14 (<code>cmd/defaults.yaml:878</code>)</td><td>bcrypt cost 10 (<code>cred/bcrypt.go:13</code>)</td></tr>
+<tr><td>Login UI</td><td>v4 defaults to login v2, a separate Next.js container; <code>LOGINV2_REQUIRED=false</code> kept the built-in one here</td><td>built into the same binary</td></tr>
+<tr><td>Extra listeners</td><td>none</td><td>LDAP :389 and RADIUS :1812 by default</td></tr>
+<tr><td>Admin model</td><td>instance and organisation roles</td><td>every user in org <code>built-in</code> is a global admin, so apps need their own organisation</td></tr>
+</table></div>
+
+<h2 id="idle">Idle</h2>
+<p>Two minutes after a fresh start, sampled over two minutes. Memory is the container's cgroup (<code>memory.current</code>), which <code>mem_limit</code> applies to; RSS also counts binary pages the kernel can drop.</p>
+<div class="wrap"><table>
+<tr><th></th><th class="n">cgroup</th><th class="n">anonymous</th><th class="n">RSS</th><th class="n">threads</th><th class="n">CPU</th><th>Postgres connections (PSS)</th></tr>
+<tr><td>Zitadel</td><td class="n"><b>77 MiB</b></td><td class="n">76 MiB</td><td class="n">167 MiB</td><td class="n">13</td><td class="n">0.5–0.7 %</td><td>8 right after start (41 MiB), 2 after idling (13 MiB)</td></tr>
+<tr><td>Casdoor on Postgres</td><td class="n"><b>23 MiB</b></td><td class="n">22 MiB</td><td class="n">87 MiB</td><td class="n">10</td><td class="n">0.09 %</td><td>4 (16 MiB)</td></tr>
+<tr><td>Casdoor on SQLite</td><td class="n"><b>33 MiB</b></td><td class="n">29 MiB</td><td class="n">96 MiB</td><td class="n">—</td><td class="n">0.09 %</td><td>none</td></tr>
+<tr><td>Postgres, shared</td><td class="n">102 MiB</td><td class="n">20 MiB</td><td class="n">—</td><td class="n">—</td><td class="n">0.47 %</td><td>0.37 % with only Zitadel connected</td></tr>
+</table></div>
+<p>Zitadel's idle CPU, and most of Postgres's, is its projection workers polling for new events. Postgres's cgroup figure is mostly page cache filling its 128 MiB limit.</p>
+
+<h2 id="load">Under load</h2>
+<p>Same script for both, one IdP at a time: create 100 users (5 at a time), 100 password logins (5 at a time), list 50 users 300 times (10 at a time). Logins are Zitadel's <code>POST /v2/sessions</code> with a password check and Casdoor's <code>POST /api/login</code>. No errors in any run. CPU is CPU-seconds used by the container during the step.</p>
+<div class="wrap"><table>
+<tr><th>Step</th><th></th><th class="n">req/s</th><th class="n">p50</th><th class="n">p95</th><th class="n">IdP CPU</th><th class="n">Postgres CPU</th></tr>
+<tr><td rowspan="3">Create 100 users</td><td>Zitadel</td><td class="n">8.2</td><td class="n">607 ms</td><td class="n">646 ms</td><td class="n">59.6 s</td><td class="n">1.1 s</td></tr>
+<tr><td>Casdoor, Postgres</td><td class="n">67</td><td class="n">70 ms</td><td class="n">108 ms</td><td class="n">4.5 s</td><td class="n">2.2 s</td></tr>
+<tr><td>Casdoor, SQLite</td><td class="n">58</td><td class="n">86 ms</td><td class="n">112 ms</td><td class="n">4.4 s</td><td class="n">—</td></tr>
+<tr><td rowspan="4">100 password logins</td><td>Zitadel</td><td class="n">8.2</td><td class="n">606 ms</td><td class="n">619 ms</td><td class="n">59.4 s</td><td class="n">0.7 s</td></tr>
+<tr><td>Zitadel, bcrypt cost 10</td><td class="n">97</td><td class="n">50 ms</td><td class="n">57 ms</td><td class="n">4.2 s</td><td class="n">0.5 s</td></tr>
+<tr><td>Casdoor, Postgres</td><td class="n">54</td><td class="n">86 ms</td><td class="n">122 ms</td><td class="n">4.8 s</td><td class="n">3.0 s</td></tr>
+<tr><td>Casdoor, SQLite</td><td class="n">58</td><td class="n">80 ms</td><td class="n">117 ms</td><td class="n">4.6 s</td><td class="n">—</td></tr>
+<tr><td rowspan="3">300 user lists</td><td>Zitadel</td><td class="n">688</td><td class="n">14 ms</td><td class="n">20 ms</td><td class="n">0.9 s</td><td class="n">0.9 s</td></tr>
+<tr><td>Casdoor, Postgres</td><td class="n">224</td><td class="n">43 ms</td><td class="n">65 ms</td><td class="n">2.9 s</td><td class="n">4.3 s</td></tr>
+<tr><td>Casdoor, SQLite</td><td class="n">313</td><td class="n">30 ms</td><td class="n">48 ms</td><td class="n">3.0 s</td><td class="n">—</td></tr>
+</table></div>
+<div class="wrap"><table>
+<tr><th>Memory during the run</th><th class="n">peak (cgroup)</th><th class="n">after</th><th>Postgres connections after</th></tr>
+<tr><td>Zitadel</td><td class="n"><b>143 MiB</b></td><td class="n">140 MiB</td><td>6 (54 MiB PSS)</td></tr>
+<tr><td>Zitadel, cost-10 logins only</td><td class="n">121 MiB</td><td class="n">—</td><td>—</td></tr>
+<tr><td>Casdoor, Postgres</td><td class="n"><b>61 MiB</b></td><td class="n">37 MiB</td><td>4 (15 MiB PSS)</td></tr>
+<tr><td>Casdoor, SQLite</td><td class="n">83 MiB</td><td class="n">67 MiB</td><td>none</td></tr>
+</table></div>
+<ul>
+<li><b>Password hashing decides the CPU.</b> At cost 14 one Zitadel login or user creation takes ~0.6 CPU-seconds. With <code>ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_COST=10</code> it drops to 0.04, slightly below Casdoor, with less database CPU per login; existing hashes are rewritten at cost 10 on each user's next login. Cost 14 resists offline cracking better; lower it only if CPU matters more.</li>
+<li><b>Reads:</b> Zitadel serves user lists from its projections, 3× faster than Casdoor with a fifth of the Postgres CPU.</li>
+<li><b>Zitadel keeps its memory</b> after load (140 of 143 MiB, below <code>GOMEMLIMIT</code>, so the Go runtime keeps it). Casdoor dropped back to 37 MiB.</li>
+<li><b>Database growth</b> for 100 users and ~200 sessions: Zitadel 15.2 &rarr; 18 MB (every change kept as an event), Casdoor 10.3 &rarr; 11 MB. Casdoor's SQLite files were 5.0 MB, 4.2 MB of it the write-ahead log.</li>
+</ul>
+
+<h2 id="sqlite">Casdoor: SQLite or Postgres</h2>
+<p>Both work with the same image; SQLite is <code>driverName=sqlite</code> and a data directory.</p>
+<ul>
+<li><b>SQLite</b> runs inside Casdoor's process: Casdoor is 10 MiB larger idle and ~20–30 MiB larger under load, but needs no database server, 33 MiB in total against 23 MiB plus ~16 MiB of connections plus a Postgres. As fast here, faster for reads. One instance only; backups copy the file with its WAL. Best when nothing else needs Postgres.</li>
+<li><b>Postgres</b> when one already runs for other apps, as on tiny-k8s, or for more than one replica. The deployment uses it.</li>
+</ul>
+
+<h2 id="startup">Startup</h2>
+<ul>
+<li>Empty data directory to Zitadel ready: <b>10.5 s</b> (Postgres init, both app roles, <code>zitadel init</code>, first instance). Casdoor created its 58 tables within the same window.</li>
+<li>Restart to ready: Zitadel 0.87–0.91 s, Casdoor 0.78 s; Casdoor on a new SQLite file 1.1 s.</li>
+</ul>
+
+<h2 id="kubesolo">In KubeSolo</h2>
+<p>The deployment from <a href="deploy.html">deploy.html</a>: 25 MiB (pod cgroup) right after start, ready ~1 s, on the shared platform Postgres with the pool capped at 10 connections.</p>
+
+<h2 id="choosing">Choosing between them</h2>
+<ul>
+<li><b>Casdoor</b>: smallest footprint, the only one that runs without a database server; bundles LDAP and RADIUS servers and many social and enterprise login providers. Keep people out of <code>built-in</code> and turn off LDAP and RADIUS if unused.</li>
+<li><b>Zitadel</b>: when audit history, multi-tenancy and fast reads matter more than ~50–80 MiB of memory. It is the IdP tiny-k8s ships with.</li>
+</ul>
+
+<h2 id="unverified">Not verified</h2>
+<ul>
+<li>One run per configuration on a shared WSL2 machine: expect a few percent of noise on times and a few MiB on memory.</li>
+<li>Logins were API password checks, not OIDC browser flows.</li>
+<li>Zitadel's login v2 container was not run; with it Zitadel needs one more container.</li>
+<li>Long-running behaviour (memory after days, Zitadel's event table over months) was not measured.</li>
+</ul>
+</main>
+</body>
+</html>

@@ -10,20 +10,20 @@ import {ApplicationAuthenticationTab} from "@/components/application/Application
 import {ApplicationBasicTab} from "@/components/application/ApplicationBasicTab";
 import {ApplicationOidcOauthTab} from "@/components/application/ApplicationOidcOauthTab";
 import {ApplicationProvidersTab} from "@/components/application/ApplicationProvidersTab";
-import {ApplicationReverseProxyTab} from "@/components/application/ApplicationReverseProxyTab";
-import {ApplicationFormFillTab} from "@/components/application/ApplicationFormFillTab";
 import {ApplicationSamlTab} from "@/components/application/ApplicationSamlTab";
 import {ApplicationSecurityTab} from "@/components/application/ApplicationSecurityTab";
 import {ApplicationUiCustomizationTab} from "@/components/application/ApplicationUiCustomizationTab";
 import type {MenuMode} from "@/components/application/types";
 import {EditPageShell} from "@/components/crud/EditPageShell";
 import {formGridClass} from "@/components/crud/FormRow";
+import NotFoundPage from "@/pages/NotFoundPage";
 import {useAccount} from "@/hooks/use-account";
 import {useEditRecord} from "@/hooks/use-edit-record";
 import {useCertOptions, useOrganizationOptions, useProviderList, useProviderOptions} from "@/hooks/use-options";
 import {getModeTitleKey, submitEdit} from "@/lib/crud";
 import * as ApplicationBackend from "@/backend/ApplicationBackend";
 import * as Setting from "@/lib/setting";
+import {authConfig} from "@/auth/Auth";
 import {cn} from "@/lib/utils";
 
 /** the tabs, in the antd page's order; also what the URL hash may name */
@@ -35,25 +35,26 @@ const TAB_KEYS = [
   "providers",
   "ui-customization",
   "security",
-  "reverse-proxy",
 ];
 
 export default function ApplicationEditPage() {
-  const {organizationName = "", applicationName = ""} = useParams();
+  const {applicationName = ""} = useParams();
   const navigate = useNavigate();
   const {account} = useAccount();
   const [saving, setSaving] = React.useState(false);
 
   const organizations = useOrganizationOptions();
-  const certs = useCertOptions(organizationName);
-  const providers = useProviderOptions(organizationName);
-  const providerObjs = useProviderList(organizationName);
-
-  const {record: application, updateField, setRecord, loading, denied, mode, setMode, reload} = useEditRecord<any>({
+  const {record: application, updateField, setRecord, loading, notFound, denied, mode, setMode, reload} = useEditRecord<any>({
     fetch: () => ApplicationBackend.getApplication("admin", applicationName),
     transform: (app) => ({...app, enableDarkLogo: !!app.logoDark}),
     deps: [applicationName],
   });
+
+  // the application's organization, the one in the URL may be another
+  const providers = useProviderOptions(application?.organization ?? "");
+  const providerList = useProviderList(application?.organization ?? "");
+  const providerObjs = providerList ?? [];
+  const certs = useCertOptions((application?.isShared ? account?.owner : application?.organization) ?? "");
 
   // antd keeps the open tab in the URL hash and lets the user lay the tabs out
   // across the top or down the side; both are page state, not application fields
@@ -83,6 +84,10 @@ export default function ApplicationEditPage() {
     return <UnauthorizedPage />;
   }
 
+  if (notFound) {
+    return <NotFoundPage />;
+  }
+
   if (loading || application === null) {
     return <Loading />;
   }
@@ -93,15 +98,29 @@ export default function ApplicationEditPage() {
     `${Setting.getOriginUrl()}/api/saml/metadata?application=admin/${encodeURIComponent(applicationName)}` +
     `&enablePostBinding=${enableSamlPostBinding}`;
 
+  // without a sign-in URL of its own the application signs in on this server, not on its home page
+  const preview = () => {
+    if (application.signinUrl || authConfig.appName === application.name) {
+      Setting.goToLink(Setting.getLoginLink(application));
+      return;
+    }
+    const redirectUri = application.redirectUris?.[0];
+    const clientId = application.isShared ? `${application.clientId}-org-${account?.owner}` : application.clientId;
+    Setting.goToLink(redirectUri
+      ? `/login/oauth/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read&state=casdoor`
+      : `/login/${application.organization}`);
+  };
+
   const save = async(exitAfterSave: boolean) => {
     // a provider row whose provider has since been deleted, or a sign-in method
-    // this Casdoor does not know, would be posted back as a dangling reference
-    const knownProviders = providerObjs.map((item: any) => item.name);
+    // this Casdoor does not know, would be posted back as a dangling reference;
+    // without the provider list no row can be called dangling
+    const knownProviders = providerList?.map((item: any) => item.name);
     const applicationProviders = (application.providers ?? []).filter((item: any) =>
-      knownProviders.includes(item.name),
+      knownProviders?.includes(item.name) ?? true,
     );
     const signinMethods = (application.signinMethods ?? []).filter((item: any) =>
-      ["Password", "Verification code", "Magic link", "WebAuthn", "LDAP", "Face ID", "Device login", "WeChat", "Certificate"].includes(item.name),
+      ["Password", "Magic link", "Device login"].includes(item.name),
     );
     // a row added but never given a name would show up on the signup page as a text box
     const signinItems = application.signinItems?.filter((item: any) => !item.name?.startsWith("Please select a signin item"));
@@ -141,7 +160,7 @@ export default function ApplicationEditPage() {
         if (exitAfterSave) {
           navigate("/applications");
         } else if (application.name !== applicationName) {
-          navigate(`/applications/${application.organization}/${application.name}`, {replace: true});
+          navigate(`/applications/${application.organization}/${application.name}${window.location.hash}`, {replace: true});
         } else if (isAdd) {
           // the client ID, the client secret and the token format are generated by the
           // server, so the application has to be reloaded to pick them up
@@ -163,7 +182,7 @@ export default function ApplicationEditPage() {
       saving={saving}
       extraActions={
         <>
-          <Button variant="outline" onClick={() => Setting.goToLink(Setting.getLoginLink(application))}>
+          <Button variant="outline" onClick={preview}>
             {i18next.t("general:Preview")}
           </Button>
           {mode !== "add" ? (
@@ -192,8 +211,6 @@ export default function ApplicationEditPage() {
           <TabsTrigger value="providers">{i18next.t("application:Providers")}</TabsTrigger>
           <TabsTrigger value="ui-customization">{i18next.t("application:UI Customization")}</TabsTrigger>
           <TabsTrigger value="security">{i18next.t("application:Security")}</TabsTrigger>
-          <TabsTrigger value="reverse-proxy">{i18next.t("application:Reverse Proxy")}</TabsTrigger>
-          <TabsTrigger value="form-fill">{i18next.t("application:Form autofill")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="basic" className={tabClassName}>
@@ -248,14 +265,6 @@ export default function ApplicationEditPage() {
             account={account}
             certs={certs}
           />
-        </TabsContent>
-
-        <TabsContent value="reverse-proxy" className={tabClassName}>
-          <ApplicationReverseProxyTab application={application} updateField={updateField} certs={certs} />
-        </TabsContent>
-
-        <TabsContent value="form-fill" className={tabClassName}>
-          <ApplicationFormFillTab application={application} updateField={updateField} />
         </TabsContent>
       </Tabs>
     </EditPageShell>

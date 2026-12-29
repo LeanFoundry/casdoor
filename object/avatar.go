@@ -63,9 +63,12 @@ func downloadFile(url string) (*bytes.Buffer, error) {
 	defer resp.Body.Close()
 
 	fileBuffer := bytes.NewBuffer(nil)
-	_, err = io.Copy(fileBuffer, resp.Body)
+	_, err = io.Copy(fileBuffer, io.LimitReader(resp.Body, maxDownloadSize+1))
 	if err != nil {
 		return nil, err
+	}
+	if fileBuffer.Len() > maxDownloadSize {
+		return nil, fmt.Errorf("the file at %s is larger than %d bytes", url, maxDownloadSize)
 	}
 
 	return fileBuffer, nil

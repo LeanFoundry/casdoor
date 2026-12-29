@@ -83,16 +83,6 @@ export function deleteInvitation(invitation) {
   }).then(res => res.json());
 }
 
-export function verifyInvitation(owner, name) {
-  return fetch(`${Setting.ServerUrl}/api/verify-invitation?id=${owner}/${encodeURIComponent(name)}`, {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      "Accept-Language": Setting.getAcceptLanguage(),
-    },
-  }).then(res => res.json());
-}
-
 export function sendInvitation(invitation, destinations) {
   return fetch(`${Setting.ServerUrl}/api/send-invitation?id=${invitation.owner}/${encodeURIComponent(invitation.name)}`, {
     method: "POST",

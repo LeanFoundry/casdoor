@@ -22,9 +22,9 @@ const SIGNUP_ITEM_FIELDS: Record<string, string> = {
   "Password": "password",
   "Confirm password": "confirm",
   "Email": "email",
+  // applications saved before phone signup was removed may still list these combined items
   "Email or Phone": "email",
   "Phone or Email": "email",
-  "Phone": "phone",
   "Country/Region": "region",
   "ID card": "idCard",
   "First name": "firstName",
@@ -72,7 +72,7 @@ export function validateSignupItem(item: any, values: Record<string, any>, appli
   switch (item.name) {
   case "Display name": {
     // the "First, last" rule replaces the single field with two of its own
-    if (item.rule === "First, last" && Setting.getLanguage() !== "zh") {
+    if (item.rule === "First, last") {
       if (required && isBlank(values.firstName)) {
         return i18next.t("signup:Please input your first name!");
       }
@@ -113,21 +113,6 @@ export function validateSignupItem(item: any, values: Record<string, any>, appli
     }
     if (item.rule !== "No verification" && required && isBlank(values.emailCode)) {
       return i18next.t("code:Please input your verification code!");
-    }
-    return "";
-  }
-  case "Phone": {
-    if (required && isBlank(values.countryCode) && !application?.organizationObj?.countryCodes?.[0]) {
-      return i18next.t("signup:Please select your country code!");
-    }
-    if (required && isBlank(values.phone)) {
-      return i18next.t("signup:Please input your phone number!");
-    }
-    if (!isBlank(values.phone) && !Setting.isValidPhone(values.phone, values.countryCode)) {
-      return i18next.t("signup:The input is not valid Phone!");
-    }
-    if (item.rule !== "No verification" && required && isBlank(values.phoneCode)) {
-      return i18next.t("code:Please input your phone verification code!");
     }
     return "";
   }

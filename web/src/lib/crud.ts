@@ -44,6 +44,11 @@ export async function submitEdit<T extends Record<string, any>>(options: {
   const {mode, record, add, update, onSaved, onFailed} = options;
   try {
     const res = mode === "add" ? await add(record) : await update(record);
+    if (res.status === "ok" && res.data === "Unaffected") {
+      Setting.showMessage("warning", i18next.t("general:Nothing was saved"));
+      onFailed?.(res);
+      return false;
+    }
     if (res.status === "ok") {
       Setting.showMessage("success", i18next.t("general:Successfully saved"));
       onSaved?.(record, res);

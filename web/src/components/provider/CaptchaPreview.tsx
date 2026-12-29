@@ -9,12 +9,8 @@ interface CaptchaPreviewProps {
   name: string;
   provider: any;
   captchaType: string;
-  subType?: string;
   clientId?: string;
   clientSecret?: string;
-  clientId2?: string;
-  clientSecret2?: string;
-  providerUrl?: string;
 }
 
 /**
@@ -27,23 +23,12 @@ export function CaptchaPreview({
   name,
   provider,
   captchaType,
-  subType,
   clientId,
   clientSecret,
-  clientId2,
-  clientSecret2,
-  providerUrl,
 }: CaptchaPreviewProps) {
   const [visible, setVisible] = React.useState(false);
 
   const clickPreview = () => {
-    provider.name = name;
-    provider.clientId = clientId;
-    provider.type = captchaType;
-    provider.providerUrl = providerUrl;
-    if (clientSecret !== "***") {
-      provider.clientSecret = clientSecret;
-    }
     setVisible(true);
   };
 
@@ -51,17 +36,7 @@ export function CaptchaPreview({
     if (captchaType === "ALTCHA") {
       return provider.endpoint ? !clientId : !clientSecret;
     }
-    if (captchaType !== "Default") {
-      if (!clientId || !clientSecret) {
-        return true;
-      }
-      if (captchaType === "Aliyun Captcha") {
-        if (!subType || !clientId2 || !clientSecret2) {
-          return true;
-        }
-      }
-    }
-    return false;
+    return captchaType !== "Default" && (!clientId || !clientSecret);
   };
 
   const onOk = (type: string, captchaToken: string, secret: string) => {

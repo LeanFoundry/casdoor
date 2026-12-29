@@ -2,12 +2,11 @@ import * as React from "react";
 import i18next from "i18next";
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
-import {EmailMfaType} from "@/components/auth/mfa/constants";
 import * as MfaBackend from "@/backend/MfaBackend";
 import * as Setting from "@/lib/setting";
 
 /**
- * Turns an email or SMS factor on for another user, which an admin can do without
+ * Turns the email factor on for another user, which an admin can do without
  * the user's own verification code. Port of `web/src/common/modal/EnableMfaModal.js`:
  * opening the dialog initiates the setup, confirming it enables the factor.
  */
@@ -15,8 +14,7 @@ export function EnableMfaButton({user, mfaType, onSuccess}: {user: any; mfaType:
   const [open, setOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
 
-  const isEmail = mfaType === EmailMfaType;
-  const destination = isEmail ? user?.email : user?.phone;
+  const destination = user?.email;
 
   React.useEffect(() => {
     if (!open || !user) {
@@ -53,7 +51,7 @@ export function EnableMfaButton({user, mfaType, onSuccess}: {user: any; mfaType:
           if (!destination) {
             Setting.showMessage(
               "error",
-              i18next.t(isEmail ? "login:Please input your Email!" : "signup:Please input your phone number!"),
+              i18next.t("login:Please input your Email!"),
             );
             return;
           }
@@ -72,7 +70,7 @@ export function EnableMfaButton({user, mfaType, onSuccess}: {user: any; mfaType:
             <br />
             <b>{i18next.t("general:User")}</b>: {`${user?.owner}/${user?.name}`}
             <br />
-            <b>{i18next.t(isEmail ? "general:Email" : "general:Phone")}</b>: {destination}
+            <b>{i18next.t("general:Email")}</b>: {destination}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{i18next.t("general:Cancel")}</Button>

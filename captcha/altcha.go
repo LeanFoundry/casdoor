@@ -39,10 +39,12 @@ const altchaChallengeTtl = 10 * time.Minute
 // site key is its API key.
 type AltchaProvider struct {
 	endpoint string
+	client   *http.Client
 }
 
-func NewAltchaProvider(endpoint string) *AltchaProvider {
-	return &AltchaProvider{endpoint: strings.TrimRight(strings.TrimSpace(endpoint), "/")}
+// NewAltchaProvider takes the client that may reach the endpoint of this provider
+func NewAltchaProvider(endpoint string, client *http.Client) *AltchaProvider {
+	return &AltchaProvider{endpoint: strings.TrimRight(strings.TrimSpace(endpoint), "/"), client: client}
 }
 
 func GetAltchaChallengeUrl(endpoint string, clientId string) string {
@@ -78,7 +80,7 @@ func (captcha *AltchaProvider) VerifyCaptcha(token, clientId, clientSecret, clie
 	}
 
 	if captcha.endpoint != "" {
-		return verifyAltchaByServer(captcha.endpoint, clientId, token)
+		return verifyAltchaByServer(captcha.client, captcha.endpoint, clientId, token)
 	}
 	return verifyAltchaLocally(token, clientSecret)
 }
@@ -141,14 +143,13 @@ func consumeAltchaChallenge(signature string, expiresAt int64) bool {
 	return true
 }
 
-func verifyAltchaByServer(endpoint string, apiKey string, token string) (bool, error) {
+func verifyAltchaByServer(client *http.Client, endpoint string, apiKey string, token string) (bool, error) {
 	body, err := json.Marshal(map[string]string{"payload": token})
 	if err != nil {
 		return false, err
 	}
 
 	verifyUrl := fmt.Sprintf("%s/verify?apiKey=%s", endpoint, url.QueryEscape(apiKey))
-	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Post(verifyUrl, "application/json", bytes.NewReader(body))
 	if err != nil {
 		return false, err
@@ -161,16 +162,15 @@ func verifyAltchaByServer(endpoint string, apiKey string, token string) (bool, e
 	}
 
 	var verifyResp struct {
-		Ok    bool   `json:"ok"`
-		Error string `json:"error"`
+		Ok bool `json:"ok"`
 	}
 	err = json.Unmarshal(respBody, &verifyResp)
 	if err != nil {
-		return false, fmt.Errorf("ALTCHA server returned %s: %s", resp.Status, strings.TrimSpace(string(respBody)))
+		return false, fmt.Errorf("ALTCHA server returned %s", resp.Status)
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode >= http.StatusInternalServerError {
-		return false, fmt.Errorf("ALTCHA server returned %s: %s", resp.Status, verifyResp.Error)
+		return false, fmt.Errorf("ALTCHA server returned %s", resp.Status)
 	}
 	return verifyResp.Ok, nil
 }
