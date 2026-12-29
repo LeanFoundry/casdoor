@@ -7,7 +7,7 @@ RUN CYPRESS_INSTALL_BINARY=0 yarn install --frozen-lockfile --network-timeout 10
 COPY web .
 RUN yarn build
 
-FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine AS server
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS server
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -18,7 +18,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /serve
 
 FROM alpine:3.22
 # /data holds SQLite, /files the uploads of a Local File System provider; volumes mounted there start writable
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 1000 casdoor \
     && install -d -o casdoor -g casdoor /data /files /logs
 COPY LICENSE /LICENSE
