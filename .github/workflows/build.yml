@@ -2,9 +2,9 @@ name: Build
 
 env:
   GO_VERSION: "1.26.12"
-  # The version in tiny/Dockerfile
-  PQLITE_URL: https://github.com/LeanFoundry/pqlite/releases/download/v0.1.1/pqlite_v0.1.1_linux_amd64.tar.gz
-  PQLITE_SHA256: 7b578364db9d877fbcaefea1a8517009bee9c437b643d735db36697095839155
+  # The version in tiny/pqlite/Dockerfile
+  PQLITE_URL: https://github.com/LeanFoundry/pqlite/releases/download/v0.1.2/pqlite_v0.1.2_linux_amd64.tar.gz
+  PQLITE_SHA256: 0b1a442065042bb1f4ce6ce3baacb98eca5fd8664aef037bd49313402c1b543a
 
 on:
   pull_request:

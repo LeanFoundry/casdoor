@@ -1,10 +1,10 @@
 # The pqlite server that keeps Door's database, https://leanfoundry.github.io/pqlite/. From the repository root:
 #   docker build -t door-pqlite tiny/pqlite
 FROM --platform=$BUILDPLATFORM alpine:3.22 AS pqlite
-ARG TARGETARCH PQLITE_VERSION=v0.1.1
+ARG TARGETARCH PQLITE_VERSION=v0.1.2
 RUN case $TARGETARCH in \
-      amd64) sum=7b578364db9d877fbcaefea1a8517009bee9c437b643d735db36697095839155;; \
-      arm64) sum=5ff034bfb245fd6bc3ddd7ae559078af469659e05ed89cb7c0fc489142571edc;; \
+      amd64) sum=0b1a442065042bb1f4ce6ce3baacb98eca5fd8664aef037bd49313402c1b543a;; \
+      arm64) sum=d0ea6e155e131ce0794b5cd67657107394df312b6e153f6343560bd47c1b1ad2;; \
     esac \
     && wget -qO /pqlite.tar.gz "https://github.com/LeanFoundry/pqlite/releases/download/$PQLITE_VERSION/pqlite_${PQLITE_VERSION}_linux_$TARGETARCH.tar.gz" \
     && echo "$sum  /pqlite.tar.gz" | sha256sum -c - \
