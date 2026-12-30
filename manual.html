@@ -1,47 +1,45 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Casdoor (Lean Foundry fork): manual</title><meta name="description" content="Install the Lean Foundry fork of Casdoor with Docker, add people, connect apps and set up Google sign-in, with pictures.">
-<link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27; fill=&#x27;none&#x27; aria-hidden=&#x27;true&#x27;&gt;&lt;g stroke=&#x27;%230b6b5e&#x27; stroke-width=&#x27;3&#x27;&gt;&lt;path d=&#x27;M6 29V9a6 6 0 0 1 6-6h8a6 6 0 0 1 6 6v20M2 29h28&#x27;/&gt;&lt;circle cx=&#x27;16&#x27; cy=&#x27;14&#x27; r=&#x27;3&#x27;/&gt;&lt;path d=&#x27;M16 17v7&#x27;/&gt;&lt;/g&gt;&lt;/svg&gt;">
+<title>Door manual: install, connect apps, choose who gets in</title><meta name="description" content="Install Door with Docker or Kubernetes, connect apps, add people, choose who can sign up and sign in, and switch from Casdoor.">
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="font.css"><link rel="stylesheet" href="site.css"></head>
 <body><a class="skip" href="#main">Skip to the content</a>
-<header class="top"><button id="toggle" type="button" aria-controls="side" aria-expanded="false">Contents</button><a class="home" href="manual.html"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="3"><path d="M6 29V9a6 6 0 0 1 6-6h8a6 6 0 0 1 6 6v20M2 29h28"/><circle cx="16" cy="14" r="3"/><path d="M16 17v7"/></g></svg><span>Casdoor <small>Lean Foundry fork</small></span></a>
-<nav aria-label="Site"><a href="https://github.com/casdoor/casdoor">Original project</a><a href="https://github.com/LeanFoundry/casdoor">GitHub</a><a href="https://leanfoundry.github.io/">Lean Foundry</a></nav></header>
-<nav id="side" aria-label="Contents"><a href="#need">What you need</a><a href="#install">1. Install</a><a href="#org">2. Organization</a><a href="#app">3. Connect an app</a><a href="#people">4. People</a><a href="#google">5. Sign in with Google</a><a href="#gconsole" class=sub>In Google Cloud</a><a href="#gcasdoor" class=sub>In Casdoor</a><a href="#mfa">6. Second factor</a><a href="#helm">Kubernetes</a><a href="#care">Look after it</a><a href="#update" class=sub>Update</a><a href="#backup" class=sub>Back up</a><a href="#restore" class=sub>Restore</a><a href="#password" class=sub>Lost admin password</a><a href="#differs">What this fork changes</a><a href="#trouble">Problems</a></nav>
-<main id="main"><div class="manual"><h1>Casdoor fork manual</h1><p>Install the server, connect your apps and add people, so that everybody signs in once. Replace <code>idp.example.com</code> with your own domain everywhere.</p>
-<div class="fork"><b>This is a fork, not the original Casdoor</b><p>Lean Foundry maintains it, starting from Casdoor v4.27.1. The Casdoor project doesn’t support it. The original is at <a href="https://github.com/casdoor/casdoor">github.com/casdoor/casdoor</a>.</p></div>
+<header class="top"><button id="toggle" type="button" aria-controls="side" aria-expanded="false">Contents</button><a class="home" href="./"><svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#262626"/><path d="M8 26V6h16v20M5 26h22" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.5 9.5 21 7v19l-8.5-2z" fill="#f2b455"/><circle cx="18.2" cy="17" r="1.3" fill="#262626"/></svg>Door</a>
+<nav aria-label="Site"><a href="./">About Door</a><a href="https://github.com/LeanFoundry/door">GitHub</a><a href="https://leanfoundry.github.io/">Lean Foundry</a></nav></header>
+<nav id="side" aria-label="Contents"><a href="#need">What you need</a><a href="#install">1. Install</a><a href="#org">2. Organization</a><a href="#app">3. Connect an app</a><a href="#people">4. People</a><a href="#google">5. Google</a><a href="#access">6. Who can get in</a><a href="#setups" class=sub>Pick your situation</a><a href="#signup" class=sub>Sign-up choices</a><a href="#ahead" class=sub>Add people ahead</a><a href="#invite" class=sub>Invitations</a><a href="#only" class=sub>Only some people</a><a href="#regex" class=sub>Limit addresses</a><a href="#block" class=sub>Shut someone out</a><a href="#mfa">7. Second factor</a><a href="#casdoor">Switch from Casdoor</a><a href="#check" class=sub>Check first</a><a href="#swap" class=sub>Switch</a><a href="#names" class=sub>Old and new names</a><a href="#older" class=sub>Earlier releases</a><a href="#helm">Kubernetes</a><a href="#care">Look after it</a><a href="#update" class=sub>Update</a><a href="#backup" class=sub>Back up</a><a href="#restore" class=sub>Restore</a><a href="#password" class=sub>Lost admin password</a><a href="#differs">What Door leaves out</a><a href="#trouble">Problems</a></nav>
+<main id="main"><div class="manual"><h1>Door manual</h1><p>Install the server, connect your apps and decide who gets in. Replace <code>idp.example.com</code> with your own domain everywhere.</p>
+<p>Already running Casdoor? <a href="#casdoor">Switch with the database you have</a>.</p>
 <section id="need"><h2>What you need</h2><ul>
 <li>A Linux server with <a href="https://docs.docker.com/engine/install/">Docker</a> and its Compose plugin.</li>
 <li>A domain name whose DNS record points to the server’s public address.</li>
 <li>Ports 80 and 443 open to the internet and not used by another program.</li></ul><p>On Kubernetes, <a href="#helm">use the Helm chart</a> and continue with step 2.</p></section>
-<section id="install"><h2>1. Install with Docker</h2><p>Run this on the server:</p><pre tabindex="0"><code>mkdir casdoor &amp;&amp; cd casdoor
-curl -fLO https://raw.githubusercontent.com/LeanFoundry/casdoor/main/examples/docker/compose.yaml
-echo CASDOOR_DOMAIN=idp.example.com &gt; .env
+<section id="install"><h2>1. Install with Docker</h2><p>Run this on the server:</p><pre tabindex="0"><code>mkdir door &amp;&amp; cd door
+curl -fLO https://raw.githubusercontent.com/LeanFoundry/door/main/examples/docker/compose.yaml
+echo DOOR_DOMAIN=idp.example.com &gt; .env
 echo ADMIN_PASSWORD=$(openssl rand -base64 18) &gt;&gt; .env
 docker compose up -d</code></pre>
-<p>Two containers start: Casdoor, and <a href="https://caddyserver.com/">Caddy</a>, which gets the HTTPS certificate. Only Caddy’s ports are open to the internet.</p>
+<p>Three containers start: Door, its database <a href="https://leanfoundry.github.io/pqlite/">pqlite</a>, and <a href="https://caddyserver.com/">Caddy</a>, which gets the HTTPS certificate. Only Caddy’s ports are open to the internet.</p>
 <p>Show the password that the fourth line made:</p><pre tabindex="0"><code>grep ADMIN_PASSWORD .env</code></pre>
 <p>Open <code>https://idp.example.com</code> and sign in as <code>admin</code>.</p></section>
 <section id="org"><h2>2. Make an organization</h2><p>People and apps belong to an organization. Make one for your family or team:</p><ol>
-<li>Open <b>User Management → Organizations</b> and press <b>Add</b>.</li><li>Type a name in lower case, such as <code>home</code>, and a display name.</li><li>Press <b>Save</b>.</li></ol>
-<figure class=""><img class="shot" src="img/org.webp" width="1440" height="820" alt="New organization with the name home and the display name Home" loading="lazy"></figure></section>
+<li>Open <b>People → Organizations</b> and press <b>Add</b>.</li><li>Type a name in lower case, such as <code>home</code>, and a display name.</li><li>Press <b>Save</b>.</li></ol>
+<figure class=""><img class="shot" src="img/org.webp" width="1440" height="790" alt="New organization with the name home and the display name Home" loading="lazy"></figure></section>
 <section id="app"><h2>3. Connect an app</h2><p>This works for any app that supports OpenID Connect. The app’s own manual names its redirect URL, often called callback URL.</p><ol>
-<li>Open <b>Identity → Applications</b> and press <b>Add</b>.</li><li>On <b>Basic</b>, choose your organization, then type a name and a display name. Press <b>Save</b>.</li>
-<li>On <b>OIDC/OAuth</b>, remove the example under <b>Redirect URLs</b>. Type the app’s redirect URL and press Enter.</li></ol>
-<figure class=""><img class="shot" src="img/app2.webp" width="1440" height="600" alt="The OIDC/OAuth tab with the client ID, the client secret and the redirect URL https://wiki.example.com/callback" loading="lazy"></figure>
-<ol start="4"><li>On <b>Authentication</b>, turn off <b>Enable signup</b>. Otherwise anybody can make an account.</li><li>Turn on <b>Signin session</b>, then <b>Auto signin</b>. Without them, each app asks for the password again.</li><li>Press <b>Save</b>.</li></ol>
-<figure class=""><img class="shot" src="img/signup.webp" width="1440" height="720" alt="The Authentication tab: Enable signup off, Signin session and Auto signin on" loading="lazy"></figure>
+<li>Open <b>Apps → Applications</b> and press <b>Add</b>.</li><li>On <b>Basic</b>, choose your organization, then type a name and a display name.</li>
+<li>On <b>Access</b>, choose <b>Nobody</b> under <b>Who may sign up</b>. A new application starts with <b>Anybody</b>. <a href="#access">Step 6</a> explains the choices.</li>
+<li>On <b>Authentication</b>, turn on <b>Signin session</b>, then <b>Auto signin</b>. Without them, each app asks for the password again.</li></ol>
+<figure class=""><img class="shot" src="img/m-auth.webp" width="1440" height="740" alt="The Authentication tab with Signin session and Auto signin on" loading="lazy"></figure>
+<ol start="5"><li>On <b>OIDC/OAuth</b>, remove the example under <b>Redirect URLs</b>. Type the app’s redirect URL and press Enter.</li><li>Press <b>Save</b>.</li></ol>
+<figure class=""><img class="shot" src="img/m-app.webp" width="1440" height="620" alt="The OIDC/OAuth tab with the client ID, the client secret and the redirect URL https://photos.example.com/callback" loading="lazy"></figure>
 <p>Enter these in your app:</p>
-<table style="max-width:62rem"><tbody><tr><th scope="row">Issuer</th><td><code>https://idp.example.com</code></td></tr>
-<tr><th scope="row">Discovery URL, if it asks</th><td><code>https://idp.example.com/.well-known/openid-configuration</code></td></tr>
-<tr><th scope="row">Client ID and secret</th><td>From the <b>OIDC/OAuth</b> tab</td></tr>
-<tr><th scope="row">Scopes</th><td><code>openid profile email</code></td></tr></tbody></table>
-<p style="margin-top:1.5rem">If the app lets you choose how it recognizes people, choose the email address. A username such as <code>admin</code> could match a local account of that app.</p></section>
-<section id="people"><h2>4. Add people</h2><p>Casdoor accepts people only after their organization has an application, so do step 3 first.</p>
+<table class="wide-table"><tbody><tr><th scope="row">Issuer</th><td><code>https://idp.example.com</code></td></tr><tr><th scope="row">Discovery URL, if it asks</th><td><code>https://idp.example.com/.well-known/openid-configuration</code></td></tr><tr><th scope="row">Client ID and secret</th><td>From the <b>OIDC/OAuth</b> tab</td></tr><tr><th scope="row">Scopes</th><td><code>openid profile email</code></td></tr></tbody></table>
+<p>If the app lets you choose how it recognizes people, choose the email address. A username such as <code>admin</code> could match a local account of that app.</p></section>
+<section id="people"><h2>4. Add people</h2><p>An organization needs an application before it can have people, so do step 3 first.</p>
 <p class="warn">Never add people to <b>built-in</b>. Everybody in that organization can administer the whole server.</p>
-<ol><li>Open <b>User Management → Users</b> and press <b>Add</b>.</li><li>Choose your organization.</li><li>Fill in the name, display name, email address and a password.</li><li>Press <b>Save</b>.</li></ol>
-<figure class=""><img class="shot" src="img/user.webp" width="1440" height="860" alt="New user Eka in the organization Home" loading="lazy"></figure>
-<p>Without a password, the person can only sign in another way, such as Google.</p></section>
-<section id="google"><h2>5. Sign in with Google</h2><p>Optional. People you added in step 4 can then use their Google account, if it has the same email address.</p>
+<ol><li>Open <b>People → Users</b> and press <b>Add</b>.</li><li>Choose your organization.</li><li>Fill in the name, display name, email address and a password.</li><li>Press <b>Save</b>.</li></ol>
+<figure class=""><img class="shot" src="img/m-user.webp" width="1440" height="740" alt="New user Tono in the organization Home" loading="lazy"></figure>
+<p>Leave the password empty for people who will sign in with Google or another provider.</p></section>
+<section id="google"><h2>5. Sign in with Google</h2><p>Optional. People you added can then use their Google account, if it has the same email address.</p>
 <h3 id="gconsole">In Google Cloud</h3><ol>
 <li>Open <a href="https://console.cloud.google.com/">console.cloud.google.com</a> and create a project.</li>
 <li>Open <b>Google Auth Platform</b>, press <b>Get started</b> and choose the audience <b>External</b>.</li>
@@ -49,63 +47,105 @@ docker compose up -d</code></pre>
 <li>Under <b>Clients</b>, create a client of the type <b>Web application</b>.</li>
 <li>As its authorized redirect URI, enter <code>https://idp.example.com/callback</code>.</li>
 <li>Copy the client ID and the client secret. Google shows the secret only once.</li></ol>
-<h3 id="gcasdoor">In Casdoor</h3><ol><li>Open <b>Identity → Providers</b> and press <b>Add</b>.</li><li>Choose your organization, the category <b>OAuth</b> and the type <b>Google</b>.</li><li>Enter the client ID and secret.</li><li>Under <b>Email regex</b>, enter which addresses may sign in. For all of Gmail: <code>(?i)^[^@]+@gmail\.com$</code></li><li>Press <b>Save</b>.</li></ol>
-<figure class=""><img class="shot" src="img/google.webp" width="1440" height="740" alt="A Google provider for the organization Home that admits addresses at example.com" loading="lazy"></figure>
+<h3 id="gdoor">In Door</h3><ol><li>Open <b>Apps → Providers</b> and press <b>Add</b>.</li><li>Type a name. Choose your organization, the category <b>OAuth</b> and the type <b>Google</b>.</li><li>Enter the client ID and secret.</li><li>Under <b>Email regex</b>, enter <a href="#regex">which addresses may sign in</a>.</li><li>Press <b>Save</b>.</li></ol>
+<figure class=""><img class="shot" src="img/m-google.webp" width="1440" height="720" alt="A Google provider for the organization Home that admits addresses at example.com" loading="lazy"></figure>
 <ol start="6"><li>Open your application, then its <b>Providers</b> tab. Press <b>Add</b>, choose the provider and press <b>Save</b>.</li></ol>
-<figure class=""><img class="shot" src="img/approv.webp" width="1184" height="480" alt="The Providers tab with Google, Can signin on and the binding rule Email" loading="lazy"></figure>
+<figure class=""><img class="shot" src="img/m-appprov.webp" width="1184" height="480" alt="The Providers tab with Google, Can signup and Can signin on and the binding rule Email" loading="lazy"></figure>
 <p>The sign-in page now offers Google. The password form moves behind <b>Internal user</b>.</p>
-<figure class="narrow"><img class="shot" src="img/signin2.webp" width="480" height="580" alt="The sign-in page with Sign in with Google, and the opened Internal user form" loading="lazy"></figure></section>
-<section id="mfa"><h2>6. Add a second factor</h2><p>Do this for <code>admin</code> first. Each person sets up their own:</p><ol>
+<figure class="narrow"><img class="shot" src="img/m-signin.webp" width="480" height="570" alt="The sign-in page with Sign in with Google, and the opened Internal user form" loading="lazy"></figure></section>
+<section id="access"><h2>6. Choose who can get in</h2><p>Open <b>Apps → Applications</b>, your application, then <b>Access</b>. It asks two separate questions. <b>Who may sign up</b> decides who can get an account. <b>Who may sign in</b> decides which accounts can open this app.</p>
+<figure class=""><img class="shot" src="img/m-access.webp" width="1184" height="710" alt="The Access tab: Who may sign up on the left, Who may sign in on the right" loading="lazy"></figure>
+<h3 id="setups">Pick your situation</h3>
+<table class="wide-table"><thead><tr><th scope=col>You run</th><th scope=col>Who may sign up</th><th scope=col>Who may sign in</th></tr></thead><tbody><tr><th scope="row">A family or a small team</th><td>Nobody. <a href="#ahead">Add each person</a>.</td><td>Everybody in the organization</td></tr><tr><th scope="row">A company with its own email domain</th><td>With a provider or an invitation, and <a href="#regex">limit the addresses</a></td><td>Everybody in the organization</td></tr><tr><th scope="row">A club that lets in guests</th><td>With a provider or an invitation. <a href="#invite">Send invitations</a>.</td><td>Everybody in the organization</td></tr><tr><th scope="row">One app for a few people only</th><td>Nobody</td><td><a href="#only">Only the people and groups listed</a></td></tr><tr><th scope="row">A service open to the public</th><td>Anybody</td><td>Everybody in the organization</td></tr></tbody></table>
+<h3 id="signup">What each sign-up choice does</h3>
+<table class="wide-table"><thead><tr><th scope=col>Who comes</th><th scope=col>Nobody</th><th scope=col>With a provider or an invitation</th><th scope=col>Anybody</th></tr></thead><tbody><tr><th scope="row">A person you added</th><td>Gets in</td><td>Gets in</td><td>Gets in</td></tr><tr><th scope="row">A stranger with Google or another provider</th><td>Refused</td><td>Gets an account at the first sign-in</td><td>Gets an account at the first sign-in</td></tr><tr><th scope="row">A stranger on the sign-up page</th><td>Refused, even with an invitation</td><td>Needs an invitation code</td><td>Gets an account</td></tr></tbody></table>
+<p>The choice covers new accounts only. People who have one keep it.</p>
+<p>With <b>Anybody</b>, the sign-up page sends a code to the person’s email address, so Door needs a provider of the category <b>Email</b>.</p>
+<h3 id="ahead">Add people before their first sign-in</h3><p>They don’t have to sign in first. You prepare the account, and it waits for them:</p><ol>
+<li>On <b>Access</b>, choose <b>Only the people and groups listed</b> and press <b>Add a person</b>. If everybody may sign in, <a href="#people">add them under <b>Users</b></a> instead.</li>
+<li>Type the email address they use at Google or your other provider.</li><li>Press <b>Add a person</b>, then <b>Save</b> on the page.</li></ol>
+<figure class="narrow"><img class="shot" src="img/m-person.webp" width="560" height="400" alt="Add a person with the email address tono@example.com" loading="lazy"></figure>
+<p>When they first sign in with that address, Door connects it to this account. This also works with sign-up set to <b>Nobody</b>.</p>
+<p class="warn">If the server turns Google addresses into addresses of your own domain, enter that one: <code>tono@your-domain</code>, not <code>tono@gmail.com</code>.</p>
+<h3 id="invite">Invite people</h3><ol><li>Open <b>People → Invitations</b> and press <b>Add</b>.</li><li>Choose your organization and the application.</li><li>Under <b>Quota</b>, enter how many people may use the code.</li><li>Press <b>Save</b>, then <b>Copy signup page URL</b>, and send people the link.</li></ol>
+<figure class=""><img class="shot" src="img/m-inv.webp" width="1440" height="720" alt="A new invitation to Photos for five people" loading="lazy"></figure>
+<h3 id="only">Let only some people open an app</h3><ol><li>Under <b>Who may sign in</b>, choose <b>Only the people and groups listed</b>.</li><li>Choose people under <b>Users</b>, or whole groups under <b>Groups</b>.</li><li>Press <b>Save</b>.</li></ol>
+<p>Everybody else sees “Unauthorized operation”, and the app is missing from their <b>My apps</b>. Other apps don’t change. Administrators always get in, and with an empty list only they do.</p>
+<p class="warn">This list doesn’t stop sign-ups. If a stranger may sign up, they get an account but can’t open the app. Choose <b>Nobody</b> to prevent that.</p>
+<h3 id="regex">Limit the addresses of a provider</h3><p>Open <b>Apps → Providers</b>, your provider, and fill in <b>Email regex</b>. Empty means every account of that provider.</p>
+<table class="wide-table"><thead><tr><th scope=col>To admit</th><th scope=col>Enter</th></tr></thead><tbody><tr><th scope="row">One domain</th><td><code>(?i)^[^@]+@example\.com$</code></td></tr><tr><th scope="row">Two domains</th><td><code>(?i)^[^@]+@(example\.com|example\.org)$</code></td></tr><tr><th scope="row">Certain addresses</th><td><code>(?i)^(eka|tono)@gmail\.com$</code></td></tr></tbody></table>
+<p>This also applies to people who already have an account: if their address doesn’t match, they can’t use this provider.</p>
+<h3 id="block">Shut one person out</h3><p>Open the person under <b>People → Users</b>, turn on <b>Is forbidden</b> and press <b>Save</b>. They can’t sign in to any app.</p></section>
+<section id="mfa"><h2>7. Add a second factor</h2><p>Do this for <code>admin</code> first. Each person sets up their own:</p><ol>
 <li>Open the menu at the top right, then <b>My Account</b>.</li><li>Under <b>Multi-factor authentication</b>, press <b>Setup</b> next to <b>app</b>.</li></ol>
-<figure class=""><img class="shot" src="img/account.webp" width="1184" height="720" alt="My Account with the Setup buttons for email and app" loading="lazy"></figure>
+<figure class=""><img class="shot" src="img/m-account.webp" width="1184" height="740" alt="My Account with the Setup buttons for email and app" loading="lazy"></figure>
 <ol start="3"><li>Enter your password and scan the code with an authenticator app on your phone.</li><li>Type the six digits that the app shows.</li><li>Keep the recovery code somewhere other than your phone, then press <b>Enable</b>.</li></ol>
-<figure class="narrow"><img class="shot" src="img/mfa.webp" width="720" height="770" alt="The QR code and the fields for the six digits" loading="lazy"></figure></section>
-<section id="helm"><h2>Install on Kubernetes</h2><p>You need Helm 3.8 or newer, an ingress controller and a TLS certificate in the Secret <code>casdoor-tls</code>. Save this as <code>values.yaml</code>:</p><pre tabindex="0"><code>initAdminPassword:
-  existingSecret: casdoor-admin
+<figure class="narrow"><img class="shot" src="img/m-mfa.webp" width="680" height="820" alt="The QR code and the fields for the six digits" loading="lazy"></figure></section>
+<section id="casdoor"><h2>Switch from Casdoor</h2><p>Door starts on your Casdoor database, with your Casdoor settings. Tables and columns have the same names, so you don’t export or convert anything. Your apps need no change if the domain stays the same.</p>
+<h3 id="check">Check first</h3>
+<table class="wide-table"><thead><tr><th scope=col>Your Casdoor</th><th scope=col>With Door</th></tr></thead><tbody><tr><th scope="row">Postgres or SQLite</th><td>Works</td></tr><tr><th scope="row">MySQL, MariaDB, SQL Server or another database</th><td>Doesn’t start. Move the data to Postgres first.</td></tr><tr><th scope="row">Sessions in Redis</th><td>Not supported. Door keeps sessions in files.</td></tr><tr><th scope="row">LDAP, CAS, SCIM, RADIUS, passkeys, SMS codes, payments</th><td>Left out. See <a href="#differs">the whole list</a>.</td></tr><tr><th scope="row">GitHub, Facebook or WeChat sign-in</th><td>Not built in. Only Google, Entra ID, and any OpenID Connect or OAuth 2.0 provider.</td></tr></tbody></table>
+<p>We tried the switch with the original Casdoor v4.27.1 on Postgres and on SQLite. Sign-in worked afterwards, and the organizations, applications, users, groups and providers were there. If you have another version, try it on a copy of the database first.</p>
+<h3 id="swap">Switch</h3><ol><li>Stop Casdoor.</li><li>Back up the database: <code>pg_dump</code> for Postgres, or a copy of <code>casdoor.db</code>.</li><li>Change the image, and leave the settings and volumes as they are:</li></ol>
+<pre tabindex="0"><code>services:
+  casdoor:
+    image: ghcr.io/leanfoundry/door:latest   # was casbin/casdoor
+    environment:                             # unchanged
+      driverName: postgres
+      dataSourceName: user=postgres password=... host=db port=5432 sslmode=disable dbname=casdoor
+      dbName: casdoor</code></pre>
+<ol start="4"><li>Only with SQLite: give the files to the user that Door runs as, with <code>chown -R 1000:1000</code> on the data folder.</li><li>Start it again and sign in with your usual password.</li></ol>
+<p>On Postgres we also went back to Casdoor v4.27.1 on the same database, and it worked. The backup is for everything we didn’t try.</p>
+<h3 id="names">Old and new names</h3><p>You can keep the old names. If both exist, Door uses the new one.</p>
+<table class="wide-table"><thead><tr><th scope=col>What</th><th scope=col>Casdoor name</th><th scope=col>Door name</th></tr></thead><tbody><tr><th scope="row">Settings in <code>app.conf</code> or the environment</th><td><code>driverName</code>, <code>dataSourceName</code>, <code>origin</code> and the others</td><td>The same</td></tr><tr><th scope="row">Postgres database</th><td><code>casdoor</code></td><td><code>door</code>, on new servers</td></tr><tr><th scope="row">SQLite file</th><td><code>casdoor.db</code></td><td><code>door.db</code></td></tr><tr><th scope="row">Domain in <code>.env</code> of our Docker file</th><td><code>CASDOOR_DOMAIN</code></td><td><code>DOOR_DOMAIN</code></td></tr><tr><th scope="row">Metrics</th><td><code>casdoor_*</code></td><td><code>door_*</code>; both are exported</td></tr><tr><th scope="row">Image and chart of this fork</th><td><code>ghcr.io/leanfoundry/casdoor</code>, <code>…/charts/casdoor</code></td><td><code>ghcr.io/leanfoundry/door</code>, <code>…/charts/door</code>; both get updates</td></tr></tbody></table>
+<h3 id="older">From an earlier release of this fork</h3><p>With Docker, back up, then run this in your <code>casdoor</code> folder. Don’t rename the folder, because Docker finds the data by its name:</p><pre tabindex="0"><code>curl -fLO https://raw.githubusercontent.com/LeanFoundry/door/main/examples/docker/compose.yaml
+docker compose up -d --remove-orphans</code></pre>
+<p>Your <code>.env</code> and your SQLite file stay in use; pqlite then runs without being used. With Helm, upgrade the release you have:</p><pre tabindex="0"><code>helm -n casdoor upgrade casdoor oci://ghcr.io/leanfoundry/charts/door -f values.yaml</code></pre>
+<p>Argo CD can’t look into the cluster while it renders, so also set <code>nameOverride: casdoor</code> and <code>database.driver: sqlite</code> there.</p></section>
+<section id="helm"><h2>Install on Kubernetes</h2><p>You need Kubernetes 1.29 or newer, Helm 3.8 or newer, an ingress controller and a TLS certificate in the Secret <code>door-tls</code>. Save this as <code>values.yaml</code>:</p><pre tabindex="0"><code>initAdminPassword:
+  existingSecret: door-admin
 envFrom:
   - type: configmap
-    name: casdoor-env
+    name: door-env
 ingress:
   enabled: true
   hosts:
     - host: idp.example.com
       paths: [{path: /, pathType: Prefix}]
   tls:
-    - secretName: casdoor-tls
+    - secretName: door-tls
       hosts: [idp.example.com]</code></pre>
-<p>Then run:</p><pre tabindex="0"><code>kubectl create namespace casdoor
-kubectl -n casdoor create secret generic casdoor-admin --from-literal=initAdminPassword=&quot;$(openssl rand -base64 18)&quot;
-kubectl -n casdoor create configmap casdoor-env --from-literal=origin=https://idp.example.com
-helm -n casdoor install casdoor oci://ghcr.io/leanfoundry/charts/casdoor -f values.yaml</code></pre>
-<p>Show the password of <code>admin</code>:</p><pre tabindex="0"><code>kubectl -n casdoor get secret casdoor-admin -o jsonpath=&#x27;{.data.initAdminPassword}&#x27; | base64 -d</code></pre>
-<p>The database is a SQLite file on a 1 GiB volume. For Postgres and the other settings, see the <a href="https://github.com/LeanFoundry/casdoor/blob/main/manifests/casdoor/README.md">chart’s README</a>.</p></section>
-<section id="care"><h2>Look after the server</h2><p>Run these in the <code>casdoor</code> folder. A restart ends Casdoor’s own sessions, so people sign in again.</p>
+<p>Then run:</p><pre tabindex="0"><code>kubectl create namespace door
+kubectl -n door create secret generic door-admin --from-literal=initAdminPassword=&quot;$(openssl rand -base64 18)&quot;
+kubectl -n door create configmap door-env --from-literal=origin=https://idp.example.com
+helm -n door install door oci://ghcr.io/leanfoundry/charts/door -f values.yaml</code></pre>
+<p>Show the password of <code>admin</code>:</p><pre tabindex="0"><code>kubectl -n door get secret door-admin -o jsonpath=&#x27;{.data.initAdminPassword}&#x27; | base64 -d</code></pre>
+<p>pqlite runs in the same pod and keeps the database on a 1 GiB volume. For your own Postgres and the other settings, see the <a href="https://github.com/LeanFoundry/door/blob/main/manifests/door/README.md">chart’s README</a>.</p></section>
+<section id="care"><h2>Look after the server</h2><p>Run these in the <code>door</code> folder. A restart ends Door’s own sessions, so people sign in again.</p>
 <h3 id="update">Update</h3><p>Make a backup first.</p><pre tabindex="0"><code>docker compose pull &amp;&amp; docker compose up -d</code></pre>
-<h3 id="backup">Back up</h3><pre tabindex="0"><code>docker compose stop casdoor
-docker compose run --rm --no-deps -T --entrypoint tar casdoor czf - -C / data files &gt; casdoor-backup.tar.gz
-docker compose start casdoor</code></pre>
-<p>Keep <code>.env</code> and <code>compose.yaml</code> with it.</p><p class="warn">The backup contains the keys that sign people in and the secrets of all apps. Keep it private.</p>
-<h3 id="restore">Restore</h3><p>On a new server, put the three files in a folder named <code>casdoor</code> and run:</p><pre tabindex="0"><code>docker compose run --rm --no-deps -T --entrypoint tar casdoor xzf - -C / &lt; casdoor-backup.tar.gz
+<h3 id="backup">Back up</h3><pre tabindex="0"><code>docker compose stop door pqlite
+docker compose run --rm --no-deps -T --entrypoint tar door czf - -C / data files &gt; door-backup.tar.gz
+docker compose up -d</code></pre>
+<p>Keep <code>.env</code> and <code>compose.yaml</code> with it. <code>pg_dump</code> doesn’t work with pqlite. To copy the database to S3 storage all the time, see <a href="https://leanfoundry.github.io/pqlite/">pqlite’s own pages</a>.</p><p class="warn">The backup contains the keys that sign people in and the secrets of all apps. Keep it private.</p>
+<h3 id="restore">Restore</h3><p>On a new server, put the three files in a folder named <code>door</code> and run:</p><pre tabindex="0"><code>docker compose run --rm --no-deps -T --entrypoint tar door xzf - -C / &lt; door-backup.tar.gz
 docker compose up -d</code></pre>
 <h3 id="password">Lost admin password</h3><p>Changing <code>.env</code> has no effect after the first start. Write a new password into the database:</p><pre tabindex="0"><code>HASH=$(docker compose exec -T caddy caddy hash-password --plaintext &#x27;a long new password&#x27;)
-docker compose stop casdoor
-docker run --rm -e HASH=&quot;$HASH&quot; -v casdoor_data:/data alpine:3.22 sh -c &#x27;apk add -q sqlite &amp;&amp; sqlite3 /data/casdoor.db &quot;UPDATE user SET password=\&quot;$HASH\&quot;, password_type=\&quot;bcrypt\&quot; WHERE owner=\&quot;built-in\&quot; AND name=\&quot;admin\&quot;&quot;&#x27;
-docker compose start casdoor</code></pre></section>
-<section id="differs"><h2>What this fork changes</h2><p>It is smaller than the original. If you need something from the right column, <a href="https://github.com/casdoor/casdoor">use the original</a>.</p>
-<table style="max-width:72rem"><thead><tr><th scope="col">Part</th><th scope="col">Here</th><th scope="col">Only in the original</th></tr></thead><tbody>
-<tr><th scope="row">Database</th><td>SQLite, Postgres</td><td>MySQL and others, Redis sessions</td></tr>
-<tr><th scope="row">Protocols</th><td>OpenID Connect, OAuth 2.0, SAML 2.0</td><td>CAS, SCIM, LDAP, RADIUS, Kerberos, MCP</td></tr>
-<tr><th scope="row">Sign in with</th><td>Google, Microsoft Entra ID, any OpenID Connect or OAuth 2.0 provider</td><td>GitHub, Facebook, WeChat and others built in</td></tr>
-<tr><th scope="row">Methods</th><td>Password, email code, magic link, authenticator app</td><td>Passkeys, Face ID, SMS codes</td></tr>
-<tr><th scope="row">Other</th><td>Google and Entra ID accounts can become accounts at your own domain</td><td>Payments, syncers, webhooks, reverse proxy, access reviews, agents</td></tr></tbody></table>
-<p class="warn" style="margin-top:1.5rem">Don’t connect this fork to the database of a running original Casdoor without a backup.</p></section>
+docker run --rm -u 1000 -v door_data:/data postgres:18-alpine psql -h /data/pqlite -U postgres door \
+  -c &quot;UPDATE \&quot;user\&quot; SET password=&#x27;$HASH&#x27;, password_type=&#x27;bcrypt&#x27; WHERE owner=&#x27;built-in&#x27; AND name=&#x27;admin&#x27;&quot;</code></pre>
+<p>If your server still uses <code>casdoor.db</code> in a folder named <code>casdoor</code>, replace the second command:</p><pre tabindex="0"><code>docker compose stop door
+docker run --rm -e HASH=&quot;$HASH&quot; -v casdoor_data:/data alpine:3.22 sh -c &#x27;apk add -q sqlite &amp;&amp;
+  sqlite3 /data/casdoor.db &quot;UPDATE user SET password=\&quot;$HASH\&quot;, password_type=\&quot;bcrypt\&quot;
+  WHERE owner=\&quot;built-in\&quot; AND name=\&quot;admin\&quot;&quot;&#x27;
+docker compose start door</code></pre></section>
+<section id="differs"><h2>What Door leaves out</h2><p>It is smaller than Casdoor. If you need something from the right column, <a href="https://github.com/casdoor/casdoor">use Casdoor</a>.</p>
+<table class="wide-table"><thead><tr><th scope=col>Part</th><th scope=col>Door</th><th scope=col>Only in Casdoor</th></tr></thead><tbody><tr><th scope="row">Database</th><td>pqlite, Postgres, SQLite</td><td>MySQL and others, Redis sessions</td></tr><tr><th scope="row">Protocols</th><td>OpenID Connect, OAuth 2.0, SAML 2.0</td><td>CAS, SCIM, LDAP, RADIUS, Kerberos, MCP</td></tr><tr><th scope="row">Sign in with</th><td>Google, Microsoft Entra ID, any OpenID Connect or OAuth 2.0 provider</td><td>GitHub, Facebook, WeChat and others built in</td></tr><tr><th scope="row">Methods</th><td>Password, email code, magic link, authenticator app</td><td>Passkeys, Face ID, SMS codes</td></tr><tr><th scope="row">Other</th><td>The Access tab; Google and Entra ID accounts can become accounts at your own domain</td><td>Payments, syncers, webhooks, reverse proxy, access reviews, agents</td></tr></tbody></table></section>
 <section id="trouble"><h2>If something doesn’t work</h2><dl>
 <dt>The browser shows a certificate error, or nothing</dt><dd>Check that the domain points to the server and that ports 80 and 443 are open. <code>docker compose logs caddy</code> shows why a certificate was refused.</dd>
 <dt>An app reports a wrong redirect URL</dt><dd>The address in <b>Redirect URLs</b> must match the one the app sends, including <code>https</code> and the path.</dd>
 <dt>Every app asks for the password again</dt><dd>Turn on <b>Signin session</b> and <b>Auto signin</b> in each application.</dd>
 <dt>Google says “redirect_uri_mismatch”</dt><dd>The redirect URI in Google Cloud must be exactly <code>https://idp.example.com/callback</code>.</dd>
-<dt>Google works, but Casdoor refuses the account</dt><dd>The person needs a user with the same email address, and the address must match <b>Email regex</b>.</dd></dl>
-<p style="margin-top:2rem">Still stuck? <a href="https://github.com/LeanFoundry/casdoor/issues/new/choose">Ask on our GitHub page</a>, not at the original project.</p></section></div></main>
-<footer><span>Free software under the <a href="https://github.com/LeanFoundry/casdoor/blob/main/LICENSE">Apache License 2.0</a>.</span><span>A fork of <a href="https://github.com/casdoor/casdoor">Casdoor</a> by the Casdoor authors, not affiliated with that project. The name Casdoor belongs to them.</span></footer>
+<dt>Google works, but Door refuses the account</dt><dd>With sign-up set to <b>Nobody</b>, the person needs a user with the same email address. The address must also match <b>Email regex</b>.</dd>
+<dt>“Unauthorized operation” after signing in</dt><dd>The app is open only to a list, and this person isn’t on it. Add them on the application’s <b>Access</b> tab.</dd></dl>
+<p style="margin-top:2rem">Still stuck? <a href="https://github.com/LeanFoundry/door/issues/new/choose">Ask on GitHub</a>.</p></section></div></main>
+<footer><span>Door is free software under the <a href="https://github.com/LeanFoundry/door/blob/main/LICENSE">Apache License 2.0</a>.</span><span>A fork of <a href="https://github.com/casdoor/casdoor">Casdoor</a> by the Casdoor authors, not affiliated with that project.</span></footer>
 <script>const r=document.documentElement,b=document.getElementById('toggle'),s=o=>{r.classList.toggle('nav-open',o);b.setAttribute('aria-expanded',o)},w=matchMedia('(min-width:1100px)');s(w.matches);w.onchange=e=>s(e.matches);b.onclick=()=>s(!r.classList.contains('nav-open'));document.getElementById('side').onclick=e=>{if(e.target.closest('a')&&!w.matches)s(false)}</script>
 </body></html>

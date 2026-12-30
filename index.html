@@ -1,1 +1,43 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>Casdoor (Lean Foundry fork)</title><meta http-equiv="refresh" content="0;url=manual.html"><a href="manual.html">Manual of the Lean Foundry fork of Casdoor</a></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Door: one sign-in for all your apps</title><meta name="description" content="A self-hosted sign-in server. People sign in once, and you decide who gets an account and who opens which app.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="font.css"><link rel="stylesheet" href="site.css"></head>
+<body><a class="skip" href="#main">Skip to the content</a>
+<header class="top"><button id="toggle" type="button" aria-controls="side" aria-expanded="false">Contents</button><a class="home" href="./"><svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#262626"/><path d="M8 26V6h16v20M5 26h22" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.5 9.5 21 7v19l-8.5-2z" fill="#f2b455"/><circle cx="18.2" cy="17" r="1.3" fill="#262626"/></svg>Door</a>
+<nav aria-label="Site"><a href="manual.html">Manual</a><a href="https://github.com/LeanFoundry/door">GitHub</a><a href="https://leanfoundry.github.io/">Lean Foundry</a></nav></header>
+<nav id="side" aria-label="Contents"><a href="#access">Who gets in</a><a href="#ahead">Add people ahead</a><a href="#signin">Sign-in</a><a href="#apps">My apps</a><a href="#admin">Dashboard</a><a href="#database">Database</a><a href="#casdoor">From Casdoor</a><a href="#install">Install</a></nav>
+<main id="main">
+<section class="open" id="top"><img src="img/hero.webp" width="1920" height="1088" alt="A front door standing open at dusk, with several lit rooms one behind another">
+<h1>One door to all your apps</h1>
+<p>People sign in once, on your own server. You decide who comes in.</p>
+<div class="act"><a class="button" href="#install">Install Door</a><a href="manual.html#casdoor">Or switch from Casdoor</a></div></section>
+<section class="band dark" id="access"><h2>Two questions for each app</h2>
+<p>Who may make an account, and who may open the app? Both answers are on one page.</p>
+<img class="shot" src="img/m-access.webp" width="1184" height="710" alt="The Access tab of the app Photos. Who may sign up: with a provider or an invitation. Who may sign in: only Dewi, Eka and the group Family" loading="lazy">
+<a class="button" href="manual.html#access">See the choices</a></section>
+<section class="band" id="ahead"><div class="pair"><div><h2>Add someone before their first visit</h2><p>Enter the email address they use at Google. Their first sign-in opens the account you prepared, even when sign-up is closed to everybody else.</p></div>
+<img class="shot" src="img/m-person.webp" width="560" height="400" alt="Add a person: the email address tono@example.com and the display name Tono" loading="lazy"></div></section>
+<section class="band wash" id="signin"><div class="pair flip"><img class="shot" src="img/m-signin0.webp" width="640" height="420" alt="The sign-in page of Photos with Sign in with Google and Internal user" loading="lazy">
+<div><h2>They use the account they have</h2><p>Google, Microsoft Entra ID or any OpenID Connect provider. Or a password, an emailed code or link, with an authenticator app as second factor.</p></div></div></section>
+<section class="band" id="apps"><h2>Each person gets a page of their apps</h2><p>It lists only the apps they may open. Any app that supports OpenID Connect, OAuth 2.0 or SAML can join.</p>
+<img class="shot" src="img/m-apps.webp" width="1440" height="320" alt="My apps, as Eka sees it: Photos, Calendar, Files, Music and Wiki" loading="lazy"></section>
+<section class="band dark" id="admin"><h2>See who signs in</h2>
+<p>The dashboard counts people and sign-ins for the past 30 days. Records shows each one.</p>
+<img class="shot" src="img/m-dash.webp" width="1920" height="1010" alt="The dashboard with totals, growth, providers and a bar chart of sign-ins per day" loading="lazy"></section>
+<section class="band" id="database"><h2 style="margin-bottom:2.25rem">The database is one file</h2>
+<div class="modes"><div><h3>pqlite, included</h3><p><a href="https://leanfoundry.github.io/pqlite/">pqlite</a> is a small server that speaks the PostgreSQL protocol. Just after the start, it uses about 30 MB of memory together with Door.</p></div>
+<div><h3>Or your own Postgres</h3><p>Point Door at a server you already run.</p></div></div></section>
+<section class="band wash" id="casdoor"><div class="pair wide"><div><h2>Keep your Casdoor database</h2><p>Door is a fork of Casdoor v4.27.1. It opens the same Postgres or SQLite database and reads the same environment variables, so there is nothing to migrate.</p>
+<p><a class="button" href="manual.html#casdoor">How to switch</a></p></div>
+<table class="wide-table"><thead><tr><th scope=col>You have</th><th scope=col>Door</th></tr></thead><tbody><tr><th scope="row">A database named <code>casdoor</code></th><td>Uses it as it is</td></tr><tr><th scope="row">Users, passwords, apps and client secrets</th><td>Stay the same</td></tr><tr><th scope="row"><code>app.conf</code> or environment variables</th><td>Reads the same names</td></tr><tr><th scope="row">MySQL or another database</th><td>Can’t open it. Move to Postgres first.</td></tr></tbody></table></div></section>
+<section class="band" id="install"><div class="pair wide"><div><h2>Install it in five lines</h2><p>You need a server with Docker, ports 80 and 443, and a domain name that points to it. HTTPS certificates are automatic.</p>
+<p><a class="button" href="manual.html">Open the manual</a></p><p>There is a <a href="manual.html#helm">Helm chart for Kubernetes</a> too.</p></div><pre tabindex="0"><code>mkdir door &amp;&amp; cd door
+curl -fLO https://raw.githubusercontent.com/LeanFoundry/door/main/examples/docker/compose.yaml
+echo DOOR_DOMAIN=idp.example.com &gt; .env
+echo ADMIN_PASSWORD=$(openssl rand -base64 18) &gt;&gt; .env
+docker compose up -d</code></pre></div></section>
+</main>
+<footer><span>Door is free software under the <a href="https://github.com/LeanFoundry/door/blob/main/LICENSE">Apache License 2.0</a>.</span><span>A fork of <a href="https://github.com/casdoor/casdoor">Casdoor</a> by the Casdoor authors, not affiliated with that project.</span></footer>
+<script>const r=document.documentElement,b=document.getElementById('toggle'),s=o=>{r.classList.toggle('nav-open',o);b.setAttribute('aria-expanded',o)},w=matchMedia('(min-width:1100px)');s(w.matches);w.onchange=e=>s(e.matches);b.onclick=()=>s(!r.classList.contains('nav-open'));document.getElementById('side').onclick=e=>{if(e.target.closest('a')&&!w.matches)s(false)}</script>
+</body></html>
