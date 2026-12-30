@@ -1,6 +1,6 @@
-# web — the Casdoor console
+# web — the Door console
 
-The Casdoor frontend, on **shadcn/ui + Tailwind CSS** and built with Vite. It
+The Door frontend, on **shadcn/ui + Tailwind CSS** and built with Vite. It
 started as a port of the Ant Design console, which is kept for reference at
 `../web-old` and is no longer built or served; both talk to the same Go backend
 over the same REST endpoints.
@@ -16,10 +16,10 @@ yarn install
 yarn start          # http://localhost:7001, proxies /api to http://localhost:8000
 ```
 
-Point the dev proxy at a different backend with `CASDOOR_BACKEND`:
+Point the dev proxy at a different backend with `DOOR_BACKEND`:
 
 ```bash
-CASDOOR_BACKEND=https://door.casdoor.com yarn start
+DOOR_BACKEND=https://door.example.com yarn start
 ```
 
 Build:
@@ -47,7 +47,7 @@ POSTed until the user saves, so no rows are created.
 
 Two kinds of spec open an edit page, because they catch different things:
 
-- Specs such as `adapter` and `providers`, for lists Casdoor doesn't seed, press
+- Specs such as `adapter` and `providers`, for lists Door doesn't seed, press
   "Add". The page then works from `pages/defaults.ts`, where optional fields are
   still `undefined`.
 - The per-feature specs (`application`, `certs`, `user`, ...) open the **first
@@ -60,7 +60,7 @@ spec reaches one column's sort, search or filter control; an open filter menu is
 
 Two things worth knowing when writing a spec:
 
-- Match intercepts on `pathname`, not a URL glob. Casdoor's query string is
+- Match intercepts on `pathname`, not a URL glob. Door's query string is
   `?id=<owner>/<name>`, and the `/` in it makes minimatch read the object name as
   another path segment, so `**/api/get-entry*` never matches.
 - On Windows, Vite binds `localhost` to `::1` only, while Cypress's Node-side
@@ -112,7 +112,7 @@ organization the visitor belongs to first; a visitor already signed in to that
 organization gets a one-click "continue as" panel above the form, which is how
 an OAuth or device request is approved. Sign-up runs the same client-side rules
 the antd Form does — each signup item's own `regex` included — and reports them
-in Casdoor's own wording rather than the browser's.
+in Door's own wording rather than the browser's.
 
 **Captcha** — the full rule handling of the antd frontend (`Never` / `Always` /
 `Dynamic` / `Internet-Only`), as a dialog or inline in the sign-in form, for both
@@ -135,8 +135,8 @@ the pending sign-in.
 `/callback?state=...` with a small page that posts the provider's code itself,
 so a returning visitor does not wait for the bundle. When it meets something it
 cannot finish it stores what it already got under
-`casdoor_callback_react_fallback` and comes here with
-`__casdoor_callback_react=1`; `AuthCallback` continues from that stored response
+`door_callback_react_fallback` and comes here with
+`__door_callback_react=1`; `AuthCallback` continues from that stored response
 rather than spending the single-use code again, and ignores a payload whose
 `search` does not match this callback. `?provider_hint=<name>` likewise jumps
 straight to that provider, which is what happens when the static redirect page
@@ -182,7 +182,7 @@ adapters, enforcers, sessions, records, tokens, verifications.
 **Branding** — the console takes its tab title and favicon from the signed-in
 user's organization, brands the sidebar with that organization's logo (its
 `logoDark` in dark mode, its favicon when the sidebar is collapsed), and both the
-console and the sign-in pages close with the Casdoor wordmark rather than the
+console and the sign-in pages close with the Door wordmark rather than the
 word — the same footer image the antd frontend renders, and the one
 `Setting.getDefaultFooterContent()` writes into an application's `footerHtml`.
 `index.html` ships the `/favicon.svg` literal that `routers/branding.go`
@@ -215,7 +215,7 @@ marked `Required` gets a warning and the redirect to `/mfa/setup`.
 ## Deliberately not ported
 
 - **Web3** (MetaMask / Web3-Onboard): the whole `Web3` provider category was
-  removed from Casdoor, backend included.
+  removed from Door, backend included.
 - **Everything outside an IdP**: billing (products, payments, plans, ...), AI
   agents and MCP, gateway sites and WAF rules, syncers, webhooks, forms,
   tickets, LDAP / RADIUS / Kerberos, CAS, Face ID, SMS and push MFA, xlsx bulk

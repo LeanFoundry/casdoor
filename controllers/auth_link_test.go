@@ -20,8 +20,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/proxy"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/proxy"
 )
 
 type rewriteTransport struct{ target *url.URL }

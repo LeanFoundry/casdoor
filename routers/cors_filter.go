@@ -17,10 +17,10 @@ package routers
 import (
 	"net/http"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
 )
 
 const (
@@ -40,7 +40,7 @@ func setCorsHeadersWithCredentials(ctx *context.Context, origin string, allowCre
 	if origin != "" {
 		ctx.Output.Header(headerAllowOrigin, origin)
 		ctx.Output.Header(headerAllowMethods, "POST, GET, OPTIONS, DELETE")
-		ctx.Output.Header(headerAllowHeaders, "Content-Type, Authorization, X-Requested-With, X-Casdoor-Device")
+		ctx.Output.Header(headerAllowHeaders, "Content-Type, Authorization, X-Requested-With, X-Door-Device, X-Casdoor-Device")
 		if allowCredentials {
 			ctx.Output.Header(headerAllowCredentials, "true")
 		}
@@ -52,7 +52,7 @@ func setCorsHeadersWithCredentials(ctx *context.Context, origin string, allowCre
 }
 
 func CorsFilter(ctx *context.Context) {
-	// The CORS headers vary by Origin, so caches in front of Casdoor must key on it.
+	// The CORS headers vary by Origin, so caches in front of Door must key on it.
 	ctx.ResponseWriter.Header().Add(headerVary, headerOrigin)
 
 	origin := ctx.Input.Header(headerOrigin)

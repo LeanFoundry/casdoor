@@ -25,8 +25,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LeanFoundry/door/object"
 	"github.com/beego/beego/v2/server/web"
-	"github.com/casdoor/casdoor/object"
 )
 
 const (

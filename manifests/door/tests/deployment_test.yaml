@@ -1,0 +1,284 @@
+suite: test deployment
+templates:
+  - deployment.yaml
+  - secrets.yaml
+chart:
+  version: 1.0.0
+  appVersion: 1.2.3
+tests:
+  - it: runs pqlite beside the server
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: pqlite
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: ghcr.io/leanfoundry/door-pqlite:1.2.3
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/leanfoundry/door:1.2.3
+        template: deployment.yaml
+      - matchRegex:
+          path: stringData["app.conf"]
+          pattern: 'driverName = postgres\ndataSourceName = "user=postgres host=127.0.0.1 port=5432 dbname=door sslmode=disable"\ndbName = door\nexistingSqliteFile = /data/casdoor.db\n'
+        template: secrets.yaml
+  - it: keeps the names, the claim and the SQLite database of a release of the casdoor chart
+    release:
+      name: casdoor
+    kubernetesProvider: &old
+      scheme:
+        "apps/v1/Deployment":
+          gvr: {group: apps, version: v1, resource: deployments}
+          namespaced: true
+      objects:
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: casdoor
+            namespace: NAMESPACE
+            labels:
+              app.kubernetes.io/name: casdoor
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: login-casdoor
+            namespace: NAMESPACE
+            labels:
+              app.kubernetes.io/name: casdoor
+    asserts:
+      - equal:
+          path: metadata.name
+          value: casdoor
+        template: deployment.yaml
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: casdoor
+            app.kubernetes.io/instance: casdoor
+        template: deployment.yaml
+      - notExists:
+          path: spec.template.spec.initContainers
+        template: deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            persistentVolumeClaim:
+              claimName: casdoor-data
+        template: deployment.yaml
+      - matchRegex:
+          path: stringData["app.conf"]
+          pattern: 'driverName = sqlite\n(.*\n)*dbName = casdoor\n'
+        template: secrets.yaml
+  - it: finds an old release with another name
+    release:
+      name: login
+    kubernetesProvider: *old
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: login-casdoor
+  - it: accepts the config written for the casdoor chart
+    set:
+      config: 'dataSourceName = {{ include "casdoor.dataSourceName" . }}'
+      database.driver: sqlite
+    template: secrets.yaml
+    asserts:
+      - matchRegex:
+          path: stringData["app.conf"]
+          pattern: 'dataSourceName = file:/data/door.db'
+  - it: keeps the database on the claim of the release
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            persistentVolumeClaim:
+              claimName: RELEASE-NAME-door-data
+      - equal:
+          path: spec.replicas
+          value: 1
+  - it: needs no volume with postgres
+    set:
+      database.driver: postgres
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+          any: true
+  - it: refuses a database the server does not support
+    set:
+      database.driver: mysql
+    template: secrets.yaml
+    asserts:
+      - failedTemplate:
+          errorMessage: database.driver must be pqlite, postgres or sqlite
+  - it: uses the existing config secret and creates none
+    set:
+      configFromSecret: my-config
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: secrets.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config-volume
+            secret:
+              secretName: my-config
+              items:
+                - key: app.conf
+                  path: app.conf
+        template: deployment.yaml
+  - it: adds several entries of every kind to the environment
+    set:
+      envFromSecret:
+        - {name: A, secretName: s, key: a}
+        - {name: B, secretName: s, key: b}
+      envFromConfigmap:
+        - {name: C, configmapName: c, key: c}
+        - {name: D, configmapName: c, key: d}
+      envFrom:
+        - {type: secret, name: s1}
+        - {type: secret, name: s2}
+        - {type: configmap, name: c1}
+    template: deployment.yaml
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 5
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef: {name: s1}
+            - secretRef: {name: s2}
+            - configMapRef: {name: c1}
+  - it: has extraVolume and extraVolumeMounts
+    set:
+      extraVolumes:
+        - name: extra-volume
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: extra-volume
+          mountPath: /extra-volume
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: extra-volume
+            emptyDir: {}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: extra-volume
+            mountPath: /extra-volume
+  - it: mounts the init data and passes its settings when initData is enabled
+    set:
+      initData.enabled: true
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: initDataFile
+            value: /init-data/init_data.json
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: initDataMerge
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: initDataWatchInterval
+            value: "30"
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: init-data
+            secret:
+              secretName: RELEASE-NAME-door-init-data
+              items:
+                - key: init_data.json
+                  path: init_data.json
+  - it: reads the init data from an existing secret
+    set:
+      initData.enabled: true
+      initData.existingSecret: door-init-data
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: init-data
+            secret:
+              secretName: door-init-data
+              items:
+                - key: init_data.yaml
+                  path: init_data.yaml
+  - it: passes the initial admin password from a value
+    set:
+      initAdminPassword.value: admin-password
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: initAdminPassword
+            value: admin-password
+  - it: reads the initial admin password from an existing secret
+    set:
+      initAdminPassword.existingSecret: door-admin
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: initAdminPassword
+            valueFrom:
+              secretKeyRef:
+                name: door-admin
+                key: initAdminPassword
+  - it: prefers the existing secret over the value
+    set:
+      initAdminPassword.value: admin-password
+      initAdminPassword.existingSecret: door-admin
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: initAdminPassword
+            valueFrom:
+              secretKeyRef:
+                name: door-admin
+                key: initAdminPassword
+  - it: lets the probes be tuned or turned off
+    set:
+      probe.liveness.enabled: false
+      probe.startup.failureThreshold: 60
+      probe.readiness.timeoutSeconds: 2
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.failureThreshold
+          value: 60
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.timeoutSeconds
+          value: 2
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /api/health

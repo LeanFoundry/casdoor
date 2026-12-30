@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -34,7 +34,7 @@ type OidcIdTokenClaims struct {
 	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
 	AtHash   string           `json:"at_hash,omitempty"`
 	CHash    string           `json:"c_hash,omitempty"`
-	// the hashed Casdoor session id, the same "sid" as in the Back-Channel Logout token
+	// the hashed Door session id, the same "sid" as in the Back-Channel Logout token
 	Sid string `json:"sid,omitempty"`
 }
 
@@ -832,7 +832,7 @@ func getCertKeyfunc(cert *Cert) jwt.Keyfunc {
 	}
 }
 
-// ProtocolClaims are the claims Casdoor reads back from its own tokens. Unlike Claims they hold no
+// ProtocolClaims are the claims Door reads back from its own tokens. Unlike Claims they hold no
 // user fields, which the token attributes of JWT-Custom may replace with values of any type.
 type ProtocolClaims struct {
 	TokenType string      `json:"tokenType,omitempty"`

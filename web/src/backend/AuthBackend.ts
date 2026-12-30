@@ -157,7 +157,7 @@ export function login(values, oAuthParams) {
     headers: {
       "Content-Type": "application/json",
       "Accept-Language": Setting.getAcceptLanguage(),
-      "X-Casdoor-Device": getDeviceId(),
+      "X-Door-Device": getDeviceId(),
     },
   }).then(res => res.json());
 }

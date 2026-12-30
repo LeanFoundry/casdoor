@@ -15,32 +15,18 @@
 package controllers
 
 import (
-	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/object"
 )
 
-// initUserTest is initTestDb with an organization, an application and the user org1/me in the group staff, on the
-// server of casdoorTestPostgres when that is set.
+// initUserTest is initTestDb with an organization, an application and the user org1/me in the group staff
 func initUserTest(t *testing.T) {
 	t.Helper()
 
 	initTestDb(t)
-	if server := os.Getenv("casdoorTestPostgres"); server != "" {
-		dbName := "test_" + util.GetRandomName() + util.GetRandomName()
-		t.Setenv("driverName", "postgres")
-		t.Setenv("dbName", dbName)
-		t.Setenv("dataSourceName", fmt.Sprintf("%s dbname=%s", server, dbName))
-		object.InitConfig()
-		object.InitDb()
-		object.InitUserManager()
-	}
-
 	_, err := object.AddOrganization(&object.Organization{Owner: "admin", Name: "org1", PasswordType: "plain", AccountItems: object.GetDefaultAccountItems()})
 	if err == nil {
 		_, err = object.AddApplication(&object.Application{Name: "app1", Organization: "org1"}, "en")

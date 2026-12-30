@@ -19,7 +19,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/casdoor/casdoor/conf"
+	"github.com/LeanFoundry/door/conf"
 )
 
 func GetClientIp(r *http.Request) string {

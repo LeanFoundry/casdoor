@@ -17,8 +17,8 @@ package object
 import "testing"
 
 func TestRefineDataSourceNameForPostgres(t *testing.T) {
-	got := refineDataSourceNameForPostgres("user=casdoor dbname=casdoor host=db port=5432")
-	want := "user=casdoor dbname=postgres host=db port=5432"
+	got := refineDataSourceNameForPostgres("user=door dbname=door host=db port=5432")
+	want := "user=door dbname=postgres host=db port=5432"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

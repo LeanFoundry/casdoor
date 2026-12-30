@@ -14,18 +14,18 @@
 
 // Package routers
 // @APIVersion 1.503.0
-// @Title Casdoor RESTful API
-// @Description Swagger Docs of Casdoor Backend API
+// @Title Door RESTful API
+// @Description Swagger Docs of Door Backend API
 // @Contact casbin@googlegroups.com
 // @SecurityDefinition AccessToken apiKey Authorization header
 // @Schemes https,http
-// @ExternalDocs Find out more about Casdoor
+// @ExternalDocs Find out more about Door
 // @ExternalDocsUrl https://casdoor.org/
 package routers
 
 import (
+	"github.com/LeanFoundry/door/controllers"
 	"github.com/beego/beego/v2/server/web"
-	"github.com/casdoor/casdoor/controllers"
 )
 
 func InitAPI() {

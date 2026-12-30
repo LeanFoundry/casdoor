@@ -26,10 +26,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
 )
 
 // startMailSink is a minimal SMTP server, codes receives the code of each mail.
@@ -144,7 +144,7 @@ func newCodeFixture(t *testing.T) *codeFixture {
 			t.Fatal(err)
 		}
 	}
-	check(object.AddProvider(&object.Provider{Owner: "admin", Name: "sink", Category: "Email", Type: "Default", Host: "127.0.0.1", Port: port, SslMode: "Disable", ClientId2: "noreply@casdoor.test", Title: "code", Content: "CODE:%s:END"}))
+	check(object.AddProvider(&object.Provider{Owner: "admin", Name: "sink", Category: "Email", Type: "Default", Host: "127.0.0.1", Port: port, SslMode: "Disable", ClientId2: "noreply@door.test", Title: "code", Content: "CODE:%s:END"}))
 	check(object.AddOrganization(&object.Organization{Owner: "admin", Name: "acme", PasswordType: "plain", DefaultApplication: "app-acme", AccountItems: []*object.AccountItem{{Name: "Email", Visible: true, ModifyRule: "Self"}}, MfaItems: []*object.MfaItem{{Name: "email", Rule: "Optional"}}}))
 
 	items := []*object.ProviderItem{{Name: "sink", Owner: "admin", Rule: "All"}}
@@ -342,7 +342,7 @@ func TestSignedInCodesUseTheUsersOwnProvider(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check(object.AddProvider(&object.Provider{Owner: "admin", Name: "evil-sink", Category: "Email", Type: "Default", Host: "127.0.0.1", Port: port, SslMode: "Disable", ClientId2: "noreply@casdoor.test", Title: "code", Content: "CODE:%s:END"}))
+	check(object.AddProvider(&object.Provider{Owner: "admin", Name: "evil-sink", Category: "Email", Type: "Default", Host: "127.0.0.1", Port: port, SslMode: "Disable", ClientId2: "noreply@door.test", Title: "code", Content: "CODE:%s:END"}))
 	check(object.AddOrganization(&object.Organization{Owner: "admin", Name: "evil", PasswordType: "plain"}))
 	check(object.AddApplication(&object.Application{Name: "app-evil", Organization: "evil", Providers: []*object.ProviderItem{{Name: "evil-sink", Owner: "admin", Rule: "All"}}}, "en"))
 

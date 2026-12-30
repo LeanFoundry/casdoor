@@ -127,10 +127,11 @@ func IsDemoMode() bool {
 }
 
 func IsDemoDatabase() bool {
-	return GetConfigString("dbName") == "casdoor_demo"
+	dbName := GetConfigString("dbName")
+	return dbName == "door_demo" || dbName == "casdoor_demo"
 }
 
-// GetBasePath returns the path prefix Casdoor is served under behind a reverse proxy, like "/casdoor", or "" at the root
+// GetBasePath returns the path prefix Door is served under behind a reverse proxy, like "/door", or "" at the root
 func GetBasePath() string {
 	res := strings.Trim(strings.TrimSpace(GetConfigString("basePath")), "/")
 	if res == "" {

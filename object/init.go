@@ -21,9 +21,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/i18n"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/i18n"
+	"github.com/LeanFoundry/door/util"
 	"github.com/xorm-io/core"
 )
 
@@ -134,7 +134,6 @@ func initBuiltInOrganization() bool {
 		WebsiteUrl:         "https://example.com",
 		PasswordType:       "bcrypt",
 		PasswordOptions:    []string{"AtLeast6"},
-		DefaultAvatar:      fmt.Sprintf("%s/img/casbin.svg", conf.GetConfigString("staticBaseUrl")),
 		DefaultTokenFormat: "JWT",
 		DefaultTokenFields: []string{},
 		UserTypes:          []string{},
@@ -172,7 +171,6 @@ func initBuiltInUser() {
 		Type:              "normal-user",
 		Password:          getInitAdminPassword(),
 		DisplayName:       "Admin",
-		Avatar:            fmt.Sprintf("%s/img/casbin.svg", conf.GetConfigString("staticBaseUrl")),
 		Email:             "admin@example.com",
 		Address:           []string{},
 		Affiliation:       "Example Inc.",
@@ -194,7 +192,7 @@ func initBuiltInUser() {
 	}
 
 	if user.Password == "" {
-		fmt.Println("The password of built-in/admin is not set, open Casdoor in the browser to set it, or set initAdminPassword before the first start")
+		fmt.Println("The password of built-in/admin is not set, open Door in the browser to set it, or set initAdminPassword before the first start")
 	}
 }
 

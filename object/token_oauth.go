@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 )
 
 func GetOAuthToken(grantType string, clientId string, clientSecret string, code string, verifier string, scope string, nonce string, username string, password string, host string, refreshToken string, lang string, clientAssertion string, clientAssertionType string, resource string, clientIp string, redirectUri string) (interface{}, error) {
@@ -62,6 +62,7 @@ func GetOAuthToken(grantType string, clientId string, clientSecret string, code 
 		}, nil
 	}
 
+	grantType = normalizeGrantType(grantType)
 	// Check if grantType is allowed in the current application
 	if !IsGrantTypeValid(grantType, application.GrantTypes) {
 		return &TokenError{

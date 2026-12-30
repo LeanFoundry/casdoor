@@ -15,40 +15,16 @@
 package object
 
 import (
-	"database/sql"
-	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util/testdb"
 )
 
-// initTestDb gives the test an empty, initialized database: SQLite in a temporary directory, or a new
-// database on the server that casdoorTestPostgres names (a DSN without dbname).
+// initTestDb gives the test an empty, initialized database, see testdb.Use
 func initTestDb(t *testing.T) {
 	t.Helper()
 
-	if server := os.Getenv("casdoorTestPostgres"); server != "" {
-		dbName := "test_" + util.GetRandomName() + util.GetRandomName()
-		t.Setenv("driverName", "postgres")
-		t.Setenv("dbName", dbName)
-		t.Setenv("dataSourceName", fmt.Sprintf("%s dbname=%s", server, dbName))
-		t.Cleanup(func() {
-			db, err := sql.Open("postgres", server+" dbname=postgres")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			if _, err = db.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", dbName)); err != nil {
-				t.Error(err)
-			}
-		})
-	} else {
-		t.Setenv("driverName", "sqlite")
-		t.Setenv("dataSourceName", "file:"+filepath.Join(t.TempDir(), "casdoor.db")+"?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
-	}
-
+	testdb.Use(t)
 	InitConfig()
 	InitDb()
 	InitUserManager()

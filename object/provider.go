@@ -21,10 +21,10 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/LeanFoundry/door/i18n"
+	"github.com/LeanFoundry/door/idp"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/i18n"
-	"github.com/casdoor/casdoor/idp"
-	"github.com/casdoor/casdoor/util"
 	"github.com/xorm-io/core"
 )
 

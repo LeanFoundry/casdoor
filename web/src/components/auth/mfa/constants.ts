@@ -1,4 +1,4 @@
-// MFA type identifiers as the Casdoor backend uses them.
+// MFA type identifiers as the Door backend uses them.
 export const EmailMfaType = "email";
 export const TotpMfaType = "app";
 export const RecoveryMfaType = "recovery";

@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casdoor/casdoor/object"
+	"github.com/LeanFoundry/door/object"
 )
 
 func TestExpireTimeMustBeRfc3339(t *testing.T) {

@@ -14,7 +14,7 @@
 
 package captcha
 
-import "github.com/casdoor/casdoor/object"
+import "github.com/LeanFoundry/door/object"
 
 type DefaultCaptchaProvider struct{}
 

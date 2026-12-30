@@ -1,28 +1,52 @@
-# Casdoor (Lean Foundry fork) with SQLite and automatic HTTPS.
-# Manual: https://leanfoundry.github.io/casdoor/manual.html
+# Door with the pqlite database and automatic HTTPS.
+# Manual: https://leanfoundry.github.io/door/manual.html
 services:
   caddy:
     image: caddy:2
     restart: unless-stopped
-    command: caddy reverse-proxy --from ${CASDOOR_DOMAIN:?set CASDOOR_DOMAIN in .env} --to casdoor:8000
+    command: caddy reverse-proxy --from ${DOOR_DOMAIN:-${CASDOOR_DOMAIN:?set DOOR_DOMAIN in .env}} --to door:8000
     volumes:
       - caddy:/data
     ports:
       - "80:80"
       - "443:443"
 
-  casdoor:
-    image: ghcr.io/leanfoundry/casdoor:latest
+  door:
+    image: ghcr.io/leanfoundry/door:latest
     restart: unless-stopped
+    depends_on:
+      pqlite:
+        condition: service_healthy
     environment:
-      origin: https://${CASDOOR_DOMAIN}
-      driverName: sqlite
-      dataSourceName: file:/data/casdoor.db?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)
+      origin: https://${DOOR_DOMAIN:-${CASDOOR_DOMAIN}}
+      driverName: postgres
+      dataSourceName: user=postgres host=/data/pqlite dbname=door sslmode=disable
+      # An install made with SQLite, before pqlite, keeps its database.
+      existingSqliteFile: /data/casdoor.db
       # Password of the first administrator, read only when the database is created.
       initAdminPassword: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
     volumes:
       - data:/data
       - files:/files
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # PostgreSQL-compatible, one file: /data/pqlite/pqlite.db. Door reaches it through a socket in the volume,
+  # so no other container can. https://leanfoundry.github.io/pqlite/
+  pqlite:
+    image: ghcr.io/leanfoundry/door-pqlite:latest
+    restart: unless-stopped
+    command: [-h, 127.0.0.1, -k, /data/pqlite]
+    volumes:
+      - data:/data
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, "5432"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
     read_only: true
     tmpfs:
       - /tmp:uid=1000,gid=1000

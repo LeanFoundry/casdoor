@@ -1,11 +1,13 @@
 import i18next from "i18next";
 import {
-  Home,
+  Activity,
+  AppWindow,
+  LayoutDashboard,
   LayoutGrid,
-  Lock,
   Settings,
   ShieldCheck,
-  Wallet,
+  Users,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import * as Conf from "@/Conf";
@@ -15,6 +17,7 @@ import type {Account} from "@/hooks/use-account";
 export interface NavItem {
   key: string;
   label: string;
+  icon?: LucideIcon;
   /** rendered as an external link instead of a router link */
   href?: string;
 }
@@ -26,112 +29,129 @@ export interface NavGroup {
   /** where the group header itself navigates to */
   to: string;
   items: NavItem[];
+  /** the items stand at the top level, without a header */
+  headless?: boolean;
+  /** shut until the reader opens it */
+  closed?: boolean;
 }
 
-/** The console navigation, mirroring the antd ManagementPage menu. */
+/**
+ * Every entry of the console menu, grouped by task. The item keys are routes and
+ * the stored `navItems` values, so they must not change; the group keys are free.
+ */
+export function getAllNavGroups(): NavGroup[] {
+  return [
+    {
+      key: "/home",
+      label: i18next.t("general:Home"),
+      icon: LayoutDashboard,
+      to: "/",
+      headless: true,
+      items: [
+        {key: "/", label: i18next.t("general:Dashboard"), icon: LayoutDashboard},
+        {key: "/apps", label: i18next.t("general:My apps"), icon: LayoutGrid},
+      ],
+    },
+    {
+      key: "/people",
+      label: i18next.t("general:People"),
+      icon: Users,
+      to: "/users",
+      items: [
+        {key: "/users", label: i18next.t("general:Users")},
+        {key: "/groups", label: i18next.t("general:Groups")},
+        {key: "/invitations", label: i18next.t("general:Invitations")},
+        {key: "/organizations", label: i18next.t("general:Organizations")},
+      ],
+    },
+    {
+      key: "/connect",
+      label: i18next.t("general:Apps"),
+      icon: AppWindow,
+      to: "/applications",
+      items: [
+        {key: "/applications", label: i18next.t("general:Applications")},
+        {key: "/providers", label: i18next.t("application:Providers")},
+      ],
+    },
+    {
+      key: "/access",
+      label: i18next.t("general:Access"),
+      icon: ShieldCheck,
+      to: "/permissions",
+      items: [
+        {key: "/permissions", label: i18next.t("general:Permissions")},
+        {key: "/roles", label: i18next.t("general:Roles")},
+      ],
+    },
+    {
+      key: "/activity",
+      label: i18next.t("general:Activity"),
+      icon: Activity,
+      to: "/records",
+      items: [
+        {key: "/records", label: i18next.t("general:Records")},
+        {key: "/sessions", label: i18next.t("general:Sessions")},
+        {key: "/tokens", label: i18next.t("general:Tokens")},
+        {key: "/verifications", label: i18next.t("general:Verifications")},
+      ],
+    },
+    {
+      key: "/configure",
+      label: i18next.t("general:Settings"),
+      icon: Settings,
+      to: "/certs",
+      items: [
+        {key: "/settings", label: i18next.t("general:General")},
+        {key: "/certs", label: i18next.t("general:Certs")},
+        {key: "/keys", label: i18next.t("general:Keys")},
+        {key: "/resources", label: i18next.t("general:Resources")},
+        {key: "/sysinfo", label: i18next.t("general:System Info")},
+      ],
+    },
+    {
+      key: "/advanced",
+      label: i18next.t("general:Advanced"),
+      icon: Wrench,
+      to: "/models",
+      closed: true,
+      items: [
+        {key: "/models", label: i18next.t("general:Models")},
+        {key: "/adapters", label: i18next.t("general:Adapters")},
+        {key: "/enforcers", label: i18next.t("general:Enforcers")},
+      ],
+    },
+  ];
+}
+
+/** The menu of this account: what its role allows and its organization shows. */
 export function getNavGroups(account: Account | null | undefined): NavGroup[] {
   if (!account) {
     return [];
   }
 
-  const groups: NavGroup[] = [];
-
-  groups.push({
-    key: "/home",
-    label: i18next.t("general:Home"),
-    icon: Home,
-    to: "/",
-    items: [
-      {key: "/", label: i18next.t("general:Dashboard")},
-      {key: "/shortcuts", label: i18next.t("general:Shortcuts")},
-      {key: "/apps", label: i18next.t("general:Apps")},
-    ],
-  });
-
-  groups.push({
-    key: "/orgs",
-    label: i18next.t("general:User Management"),
-    icon: LayoutGrid,
-    to: "/organizations",
-    items: [
-      {key: "/organizations", label: i18next.t("general:Organizations")},
-      {key: "/groups", label: i18next.t("general:Groups")},
-      {key: "/users", label: i18next.t("general:Users")},
-      {key: "/invitations", label: i18next.t("general:Invitations")},
-    ],
-  });
-
-  groups.push({
-    key: "/identity",
-    label: i18next.t("general:Identity"),
-    icon: Lock,
-    to: "/applications",
-    items: [
-      {key: "/applications", label: i18next.t("general:Applications")},
-      {key: "/providers", label: i18next.t("application:Providers")},
-      {key: "/resources", label: i18next.t("general:Resources")},
-      {key: "/certs", label: i18next.t("general:Certs")},
-      {key: "/keys", label: i18next.t("general:Keys")},
-    ],
-  });
-
-  groups.push({
-    key: "/auth",
-    label: i18next.t("general:Authorization"),
-    icon: ShieldCheck,
-    to: "/roles",
-    items: [
-      {key: "/roles", label: i18next.t("general:Roles")},
-      {key: "/permissions", label: i18next.t("general:Permissions")},
-      {key: "/models", label: i18next.t("general:Models")},
-      {key: "/adapters", label: i18next.t("general:Adapters")},
-      {key: "/enforcers", label: i18next.t("general:Enforcers")},
-    ].filter((item) => Setting.isLocalAdminUser(account) || !["/models", "/adapters", "/enforcers"].includes(item.key)),
-  });
-
-  groups.push({
-    key: "/logs",
-    label: i18next.t("general:Auditing"),
-    icon: Wallet,
-    to: "/sessions",
-    items: [
-      {key: "/sessions", label: i18next.t("general:Sessions")},
-      {key: "/records", label: i18next.t("general:Records")},
-      {key: "/tokens", label: i18next.t("general:Tokens")},
-      {key: "/verifications", label: i18next.t("general:Verifications")},
-    ],
-  });
-
-  const adminItems: NavItem[] = [];
-  if (Setting.isAdminUser(account)) {
-    adminItems.push(
-      {key: "/sysinfo", label: i18next.t("general:System Info")},
-      {key: "/settings", label: i18next.t("general:Global Settings")},
-    );
+  const hidden = new Set<string>();
+  if (!Setting.isAdminUser(account)) {
+    ["/settings", "/sysinfo"].forEach((key) => hidden.add(key));
+  }
+  if (!Setting.isLocalAdminUser(account)) {
+    ["/models", "/adapters", "/enforcers"].forEach((key) => hidden.add(key));
   }
 
-  const adminTarget = adminItems.find((item) => !item.href);
-  if (adminTarget) {
-    groups.push({
-      key: "/admin",
-      label: i18next.t("general:Admin"),
-      icon: Settings,
-      to: adminTarget.key,
-      items: adminItems,
-    });
-  }
-
+  const groups = getAllNavGroups()
+    .map((group) => ({...group, items: group.items.filter((item) => !hidden.has(item.key))}))
+    .filter((group) => group.items.length > 0);
   return applyNavItems(groups, account);
 }
 
 /**
  * The organization can hide navbar entries: `navItems` for admins,
- * `userNavItems` for everyone else. Either being absent, not an array, or
- * containing "all" means "show everything" — the value Casdoor stores by default.
+ * `userNavItems` for everyone else, who see only My apps until it is set.
+ * Not an array, or containing "all", means "show everything".
  */
 function getNavItemFilter(account: Account): string[] | null {
   const organization = account.organization;
-  const navItems = Setting.isLocalAdminUser(account) ? organization?.navItems : organization?.userNavItems ?? [];
+  const navItems = Setting.isLocalAdminUser(account) ? organization?.navItems : organization?.userNavItems ?? ["/apps"];
   if (!Array.isArray(navItems) || navItems.includes("all")) {
     return null;
   }

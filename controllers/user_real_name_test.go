@@ -19,7 +19,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/casdoor/casdoor/object"
+	"github.com/LeanFoundry/door/object"
 )
 
 func TestUpdateUserRealName(t *testing.T) {

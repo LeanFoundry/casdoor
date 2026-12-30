@@ -18,20 +18,19 @@ import (
 	stdcontext "context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
+	"github.com/LeanFoundry/door/authz"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util/testdb"
 	"github.com/beego/beego/v2/server/web"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/authz"
-	"github.com/casdoor/casdoor/object"
 )
 
 func initTestDb(t *testing.T) {
 	t.Helper()
 
-	t.Setenv("driverName", "sqlite")
-	t.Setenv("dataSourceName", "file:"+filepath.Join(t.TempDir(), "casdoor.db")+"?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	testdb.Use(t)
 	object.InitConfig()
 	object.InitDb()
 	object.InitUserManager()

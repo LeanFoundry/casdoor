@@ -17,8 +17,8 @@ package object
 import (
 	"fmt"
 
-	"github.com/casdoor/casdoor/cred"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/cred"
+	"github.com/LeanFoundry/door/util"
 )
 
 // UpdateUserPassword hashes the password of user, on an error the user is left unchanged

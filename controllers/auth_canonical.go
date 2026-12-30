@@ -18,13 +18,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/casdoor/casdoor/form"
-	"github.com/casdoor/casdoor/idp"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/form"
+	"github.com/LeanFoundry/door/idp"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 )
 
-// Canonical accounts for Google and Azure AD (Entra ID) logins (tiny-k8s): a login
+// Canonical accounts for Google and Azure AD (Entra ID) logins: a login
 // as b@gmail.com, b@<workspace domain> or b@<Entra domain> signs in as the local
 // user b@<canonical email domain>, bound when it exists, created otherwise,
 // with the email marked verified. A canonical user stays bound to the first of
@@ -70,7 +70,7 @@ func checkProviderInvitationCode(application *object.Application, organization *
 }
 
 // canonicalizeUserInfo rewrites userInfo to the canonical account. The provider's
-// address is kept in userInfo.Extra["email"], which Casdoor stores in the user
+// address is kept in userInfo.Extra["email"], which Door stores in the user
 // property oauth_<type>_extra.
 func canonicalizeUserInfo(provider *object.Provider, organization *object.Organization, userInfo *idp.UserInfo) error {
 	hostedDomain := ""

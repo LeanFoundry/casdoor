@@ -19,7 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/casdoor/casdoor/object"
+	"github.com/LeanFoundry/door/object"
 )
 
 // RevokeConsent revokes a consent record

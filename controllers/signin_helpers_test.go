@@ -22,10 +22,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/proxy"
 	"github.com/beego/beego/v2/server/web"
 	beegocontext "github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/proxy"
 )
 
 // signinRequest runs one ApiController method with a prepared session, it returns the response body

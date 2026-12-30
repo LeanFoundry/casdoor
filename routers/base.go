@@ -23,11 +23,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/i18n"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/i18n"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
 )
 
 type Response struct {
@@ -94,7 +94,7 @@ func getUsernameByClientIdSecret(ctx *context.Context) (string, error) {
 	}
 	if application == nil {
 		if fromBasicAuth {
-			// The Basic Auth credentials may come from a reverse proxy protecting Casdoor with
+			// The Basic Auth credentials may come from a reverse proxy protecting Door with
 			// HTTP Basic Auth. In that case, the username is not an OAuth client ID, so we
 			// silently ignore it instead of returning an error that would break the whole system.
 			return "", nil

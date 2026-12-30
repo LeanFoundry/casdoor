@@ -20,7 +20,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/casdoor/casdoor/object"
+	"github.com/LeanFoundry/door/object"
 )
 
 // GetOidcDiscovery

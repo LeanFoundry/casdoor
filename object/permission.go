@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 	"github.com/xorm-io/core"
 )
 
@@ -58,7 +58,7 @@ type Permission struct {
 	State       string `xorm:"varchar(100)" json:"state"`
 }
 
-const builtInMaxFields = 6 // Casdoor built-in adapter, use V5 to filter permission, so has 6 max field
+const builtInMaxFields = 6 // Door built-in adapter, use V5 to filter permission, so has 6 max field
 
 func GetPermissionCount(owner, field, value string) (int64, error) {
 	session := GetSession(owner, -1, -1, field, value, "", "")

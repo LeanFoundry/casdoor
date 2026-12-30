@@ -26,7 +26,7 @@ import (
 
 func TestDeleteBeegoSessionSkipsMadeUpIds(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "a", "b")
-	manager, err := session.NewManager("file", session.NewManagerConfig(session.CfgCookieName("casdoor_session_id"), session.CfgGcLifeTime(3600), session.CfgMaxLifeTime(3600), session.CfgProviderConfig(dir)))
+	manager, err := session.NewManager("file", session.NewManagerConfig(session.CfgCookieName("door_session_id"), session.CfgGcLifeTime(3600), session.CfgMaxLifeTime(3600), session.CfgProviderConfig(dir)))
 	if err != nil {
 		t.Fatal(err)
 	}

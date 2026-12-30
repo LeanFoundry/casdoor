@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LeanFoundry/door/conf"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/conf"
 )
 
 var (

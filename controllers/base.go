@@ -22,10 +22,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/core/logs"
 	"github.com/beego/beego/v2/server/web"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
 )
 
 // ApiController

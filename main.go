@@ -18,14 +18,14 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/LeanFoundry/door/authz"
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/proxy"
+	"github.com/LeanFoundry/door/routers"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/core/logs"
 	"github.com/beego/beego/v2/server/web"
-	"github.com/casdoor/casdoor/authz"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/proxy"
-	"github.com/casdoor/casdoor/routers"
-	"github.com/casdoor/casdoor/util"
 )
 
 func main() {
@@ -38,7 +38,7 @@ func main() {
 
 func runServer() {
 	web.BConfig.WebConfig.Session.SessionOn = true
-	web.BConfig.WebConfig.Session.SessionName = "casdoor_session_id"
+	web.BConfig.WebConfig.Session.SessionName = "door_session_id"
 	web.BConfig.WebConfig.Session.SessionProvider = routers.GetLazySessionProvider("file")
 	web.BConfig.WebConfig.Session.SessionProviderConfig = "./tmp"
 	sessionCookieLifeTime := 3600 * 24 * 30

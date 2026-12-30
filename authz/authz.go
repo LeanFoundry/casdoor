@@ -17,10 +17,10 @@ package authz
 import (
 	"strings"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 	"github.com/casbin/casbin/v2"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
 	stringadapter "github.com/qiangmzsx/string-adapter/v2"
 )
 

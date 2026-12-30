@@ -1,4 +1,5 @@
 import * as React from "react";
+import * as OrganizationBackend from "@/backend/OrganizationBackend";
 import * as Setting from "@/lib/setting";
 import {useAccount} from "@/hooks/use-account";
 
@@ -41,4 +42,39 @@ export function useRequestOrganization(overrideName?: string): string {
  */
 export function useOrganizationFilter(overrideName?: string): string {
   return useOrganization(resolveFilter, overrideName);
+}
+
+/** The organization picked in the header, or the account's own one for "All" or when it can't be loaded. */
+export function useSelectedOrganization(): any {
+  const {account} = useAccount();
+  const name = useOrganizationFilter();
+  const [selected, setSelected] = React.useState<any>(null);
+  const isOwn = !name || name === account?.organization?.name;
+
+  React.useEffect(() => {
+    if (isOwn) {
+      setSelected(null);
+      return;
+    }
+    let latest = 0;
+    const load = () => {
+      const request = ++latest;
+      OrganizationBackend.getOrganization("admin", name)
+        .then((res: any) => (res.status === "ok" ? res.data : null))
+        .catch(() => null)
+        .then((organization) => {
+          if (request === latest) {
+            setSelected(organization);
+          }
+        });
+    };
+    load();
+    window.addEventListener("storageOrganizationsChanged", load);
+    return () => {
+      latest = -1;
+      window.removeEventListener("storageOrganizationsChanged", load);
+    };
+  }, [isOwn, name]);
+
+  return (isOwn ? null : selected) ?? account?.organization;
 }

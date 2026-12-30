@@ -15,18 +15,18 @@
 (function() {
   "use strict";
 
-  // the path Casdoor is served under, like "/casdoor", which the server writes into the page (routers/base_path.go)
+  // the path Door is served under, like "/door", which the server writes into the page (routers/base_path.go)
   var basePath = (function() {
-    var meta = document.querySelector("meta[name=\"casdoor-base-path\"]");
+    var meta = document.querySelector("meta[name=\"door-base-path\"]");
     var value = meta ? (meta.getAttribute("content") || "").replace(/^\/+|\/+$/g, "") : "";
     return value ? "/" + value : "";
   })();
 
-  var reactFallbackKey = "__casdoor_callback_react";
-  var reactFallbackPayloadKey = "casdoor_callback_react_fallback";
+  var reactFallbackKey = "__door_callback_react";
+  var reactFallbackPayloadKey = "door_callback_react_fallback";
 
   function getIssuer() {
-    var meta = document.querySelector("meta[name=\"casdoor-issuer\"]");
+    var meta = document.querySelector("meta[name=\"door-issuer\"]");
     return (meta && meta.getAttribute("content")) || window.location.origin + basePath;
   }
 
@@ -81,7 +81,7 @@
       return false;
     }
     try {
-      var key = "casdoor_auth_nonce_" + nonce;
+      var key = "door_auth_nonce_" + nonce;
       var issued = localStorage.getItem(key);
       localStorage.removeItem(key);
       return issued !== null && Date.now() - Number(issued) < 30 * 60 * 1000;
@@ -368,7 +368,7 @@
     } catch (e) {
       frame = null;
     }
-    if (!frame || frame.getAttribute("name") !== "casdoor-wechat-qr") {
+    if (!frame || frame.getAttribute("name") !== "door-wechat-qr") {
       return false;
     }
     window.parent.location.replace(window.location.href);
@@ -547,7 +547,7 @@
     goToReactFallback();
   }
 
-  window.CasdoorAuthCallback = {
+  window.DoorAuthCallback = {
     run: function() {
       return run().catch(function(error) {
         setStatus(error && error.message ? error.message : "Failed to complete callback.", true);

@@ -22,10 +22,10 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/casdoor/casdoor/cred"
-	"github.com/casdoor/casdoor/form"
-	"github.com/casdoor/casdoor/i18n"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/cred"
+	"github.com/LeanFoundry/door/form"
+	"github.com/LeanFoundry/door/i18n"
+	"github.com/LeanFoundry/door/util"
 )
 
 const (

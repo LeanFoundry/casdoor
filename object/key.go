@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 	"github.com/xorm-io/core"
 )
 

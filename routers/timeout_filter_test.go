@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LeanFoundry/door/object"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/object"
 )
 
 func TestInactivityTimeout(t *testing.T) {

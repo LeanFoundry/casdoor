@@ -17,8 +17,8 @@ package controllers
 import (
 	"testing"
 
-	"github.com/casdoor/casdoor/idp"
-	"github.com/casdoor/casdoor/object"
+	"github.com/LeanFoundry/door/idp"
+	"github.com/LeanFoundry/door/object"
 )
 
 var (

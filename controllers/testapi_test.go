@@ -17,27 +17,26 @@ package controllers
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util/testdb"
 	"github.com/beego/beego/v2/server/web"
 	"github.com/beego/beego/v2/server/web/context"
 	"github.com/beego/beego/v2/server/web/session"
-	"github.com/casdoor/casdoor/object"
 )
 
 // initTestDb gives the test an empty, initialized SQLite database and an in-memory session store.
 func initTestDb(t *testing.T) {
 	t.Helper()
 
-	t.Setenv("driverName", "sqlite")
-	t.Setenv("dataSourceName", "file:"+filepath.Join(t.TempDir(), "casdoor.db")+"?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	testdb.Use(t)
 	object.InitConfig()
 	object.InitDb()
 	object.InitUserManager()
 
-	manager, err := session.NewManager("memory", session.NewManagerConfig(session.CfgCookieName("casdoor_session_id"), session.CfgSetCookie(true), session.CfgGcLifeTime(3600), session.CfgMaxLifeTime(3600)))
+	manager, err := session.NewManager("memory", session.NewManagerConfig(session.CfgCookieName("door_session_id"), session.CfgSetCookie(true), session.CfgGcLifeTime(3600), session.CfgMaxLifeTime(3600)))
 	if err != nil {
 		t.Fatal(err)
 	}

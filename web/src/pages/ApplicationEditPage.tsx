@@ -6,6 +6,7 @@ import {Button} from "@/components/ui/button";
 import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import {Loading} from "@/components/common/Loading";
 import {ApplicationExportButton, ApplicationImportModal} from "@/components/application/ApplicationImportExport";
+import {ApplicationAccessTab} from "@/components/application/ApplicationAccessTab";
 import {ApplicationAuthenticationTab} from "@/components/application/ApplicationAuthenticationTab";
 import {ApplicationBasicTab} from "@/components/application/ApplicationBasicTab";
 import {ApplicationOidcOauthTab} from "@/components/application/ApplicationOidcOauthTab";
@@ -18,6 +19,7 @@ import {EditPageShell} from "@/components/crud/EditPageShell";
 import {formGridClass} from "@/components/crud/FormRow";
 import NotFoundPage from "@/pages/NotFoundPage";
 import {useAccount} from "@/hooks/use-account";
+import {useApplicationAccess} from "@/hooks/use-application-access";
 import {useEditRecord} from "@/hooks/use-edit-record";
 import {useCertOptions, useOrganizationOptions, useProviderList, useProviderOptions} from "@/hooks/use-options";
 import {getModeTitleKey, submitEdit} from "@/lib/crud";
@@ -26,9 +28,10 @@ import * as Setting from "@/lib/setting";
 import {authConfig} from "@/auth/Auth";
 import {cn} from "@/lib/utils";
 
-/** the tabs, in the antd page's order; also what the URL hash may name */
+/** the tabs, in the antd page's order after "access"; also what the URL hash may name */
 const TAB_KEYS = [
   "basic",
+  "access",
   "authentication",
   "oidc-oauth",
   "saml",
@@ -55,6 +58,8 @@ export default function ApplicationEditPage() {
   const providerList = useProviderList(application?.organization ?? "");
   const providerObjs = providerList ?? [];
   const certs = useCertOptions((application?.isShared ? account?.owner : application?.organization) ?? "");
+
+  const {access, update: updateAccess, save: saveAccess} = useApplicationAccess(application?.organization ?? "", applicationName);
 
   // antd keeps the open tab in the URL hash and lets the user lay the tabs out
   // across the top or down the side; both are page state, not application fields
@@ -107,13 +112,13 @@ export default function ApplicationEditPage() {
     const redirectUri = application.redirectUris?.[0];
     const clientId = application.isShared ? `${application.clientId}-org-${account?.owner}` : application.clientId;
     Setting.goToLink(redirectUri
-      ? `/login/oauth/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read&state=casdoor`
+      ? `/login/oauth/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read&state=door`
       : `/login/${application.organization}`);
   };
 
   const save = async(exitAfterSave: boolean) => {
     // a provider row whose provider has since been deleted, or a sign-in method
-    // this Casdoor does not know, would be posted back as a dangling reference;
+    // this Door does not know, would be posted back as a dangling reference;
     // without the provider list no row can be called dangling
     const knownProviders = providerList?.map((item: any) => item.name);
     const applicationProviders = (application.providers ?? []).filter((item: any) =>
@@ -145,13 +150,25 @@ export default function ApplicationEditPage() {
     }));
     const hasSigninMethod = Setting.hasAnySigninMethod({...application, providers: providerRows, signinMethods, signinItems});
 
+    // the list of the Access tab is a permission of its own, written once the application is
+    const thenSaveAccess = async(res: any) => {
+      if (res.status !== "ok") {
+        return res;
+      }
+      const accessRes = await saveAccess(application, account);
+      if (accessRes === null) {
+        return res;
+      }
+      return accessRes.status === "ok" ? {...res, data: accessRes.data === "Unaffected" ? res.data : accessRes.data} : accessRes;
+    };
+
     const isAdd = mode === "add";
     setSaving(true);
     await submitEdit({
       mode,
       record: {...Setting.deepCopy(application), providers: applicationProviders, signinMethods, signinItems, signupItems, customScopes},
-      add: (record) => ApplicationBackend.addApplication(record),
-      update: (record) => ApplicationBackend.updateApplication("admin", applicationName, record),
+      add: (record) => ApplicationBackend.addApplication(record).then(thenSaveAccess),
+      update: (record) => ApplicationBackend.updateApplication("admin", applicationName, record).then(thenSaveAccess),
       onSaved: () => {
         if (!hasSigninMethod) {
           Setting.showMessage("warning", i18next.t("application:No sign-in method is enabled, users will have no way to sign in. Enable one in Signin methods, or turn on Can signin for a provider."));
@@ -205,6 +222,7 @@ export default function ApplicationEditPage() {
       >
         <TabsList className={menuMode === "vertical" ? "sticky top-0 h-auto flex-col items-stretch" : "mb-2 flex-wrap"}>
           <TabsTrigger value="basic">{i18next.t("application:Basic")}</TabsTrigger>
+          <TabsTrigger value="access">{i18next.t("general:Access")}</TabsTrigger>
           <TabsTrigger value="authentication">{i18next.t("application:Authentication")}</TabsTrigger>
           <TabsTrigger value="oidc-oauth">OIDC/OAuth</TabsTrigger>
           <TabsTrigger value="saml">SAML</TabsTrigger>
@@ -222,6 +240,16 @@ export default function ApplicationEditPage() {
             organizations={organizations}
             menuMode={menuMode}
             setMenuMode={setMenuMode}
+          />
+        </TabsContent>
+
+        <TabsContent value="access" className={tabClassName}>
+          <ApplicationAccessTab
+            application={application}
+            updateField={updateField}
+            providerObjs={providerObjs}
+            access={access}
+            updateAccess={updateAccess}
           />
         </TabsContent>
 

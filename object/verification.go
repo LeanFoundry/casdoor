@@ -26,9 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/i18n"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/i18n"
+	"github.com/LeanFoundry/door/util"
 	"github.com/xorm-io/core"
 )
 
@@ -130,7 +130,7 @@ func SendVerificationCodeToEmail(organization *Organization, user *User, provide
 	//	code = organization.MasterVerificationCode
 	// }
 
-	// "You have requested a verification code at Casdoor. Here is your code: %s, please enter in 10 minutes."
+	// "You have requested a verification code at Door. Here is your code: %s, please enter in 10 minutes."
 	content := strings.Replace(provider.Content, "%s", code, 1)
 
 	originFrontend, isOriginTrusted := getTrustedOriginFrontend(host)

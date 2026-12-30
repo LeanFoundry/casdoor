@@ -20,8 +20,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/LeanFoundry/door/object"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/object"
 )
 
 func TestSigninFailureReasonIsRecorded(t *testing.T) {

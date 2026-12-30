@@ -22,20 +22,21 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/casdoor/casdoor/conf"
+	"github.com/LeanFoundry/door/conf"
 )
 
 var (
 	basePath          = conf.GetBasePath()
-	reRootRelativeUrl = regexp.MustCompile(`\b(src|href|data-casdoor-local)="/([^/"])`)
+	reRootRelativeUrl = regexp.MustCompile(`\b(src|href|data-door-local)="/([^/"])`)
 )
 
-// RequestPathMiddleware cleans the request path, so the filters see the same path as the router. It also lets Casdoor
-// run under a path like "https://example.com/casdoor": the prefix is removed before routing, so it works both when the
+// RequestPathMiddleware cleans the request path, so the filters see the same path as the router. It also lets Door
+// run under a path like "https://example.com/door": the prefix is removed before routing, so it works both when the
 // reverse proxy keeps the prefix and when it strips it
 func RequestPathMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cleanRequestPath(r)
+		useLegacyCookies(r)
 		if basePath != "" && (r.URL.Path == basePath || strings.HasPrefix(r.URL.Path, basePath+"/")) {
 			r.URL.Path = strings.TrimPrefix(r.URL.Path, basePath)
 			if r.URL.Path == "" {
@@ -83,6 +84,6 @@ func addBasePathToHtml(content string) string {
 		i := strings.Index(s, `="/`)
 		return s[:i+2] + basePath + s[i+2:]
 	})
-	meta := fmt.Sprintf(`<meta name="casdoor-base-path" content="%s" />`, html.EscapeString(basePath))
+	meta := fmt.Sprintf(`<meta name="door-base-path" content="%s" />`, html.EscapeString(basePath))
 	return strings.Replace(content, "<head>", "<head>\n    "+meta, 1)
 }

@@ -15,17 +15,16 @@
 package authz
 
 import (
-	"path/filepath"
 	"testing"
 
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
+	"github.com/LeanFoundry/door/util/testdb"
 )
 
 func initTestDb(t *testing.T) {
 	t.Helper()
-	t.Setenv("driverName", "sqlite")
-	t.Setenv("dataSourceName", "file:"+filepath.Join(t.TempDir(), "casdoor.db")+"?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	testdb.Use(t)
 	object.InitConfig()
 	object.InitDb()
 	object.InitUserManager()

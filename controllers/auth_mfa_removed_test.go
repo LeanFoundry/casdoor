@@ -19,8 +19,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 )
 
 func TestRemovedMfaTypeAsksForARecoveryCode(t *testing.T) {

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Casdoor will expose its providers as services to SDK
+// Door will expose its providers as services to SDK
 // We are going to implement those services as APIs here
 
 package controllers
@@ -22,9 +22,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 )
 
 type EmailForm struct {
@@ -65,7 +65,7 @@ func (c *ApiController) pinProviderObjectOwner(providerObject *object.Provider) 
 // SendEmail
 // @Title SendEmail
 // @Tag Service API
-// @Description This API is not for Casdoor frontend to call, it is for Casdoor SDKs.
+// @Description This API is not for Door frontend to call, it is for Casdoor SDKs.
 // @Param   clientId    query    string  true        "The clientId of the application"
 // @Param   clientSecret    query    string  true    "The clientSecret of the application"
 // @Param   from    body   controllers.EmailForm    true         "Details of the email request"
@@ -170,7 +170,7 @@ func (c *ApiController) SendEmail() {
 	}
 
 	code := "123456"
-	// "You have requested a verification code at Casdoor. Here is your code: %s, please enter in 10 minutes."
+	// "You have requested a verification code at Door. Here is your code: %s, please enter in 10 minutes."
 	content = strings.Replace(content, "%s", code, 1)
 	userString := "Hi"
 	if !object.IsAppUser(userId) {

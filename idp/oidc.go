@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 	"golang.org/x/oauth2"
 )
 

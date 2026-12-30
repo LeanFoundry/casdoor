@@ -29,12 +29,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/controllers"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/core/logs"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/controllers"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
 )
 
 var (
@@ -59,12 +59,15 @@ func getWebBuildFolder() string {
 		return path
 	}
 
-	casdoorDir := filepath.Join(filepath.Dir(frontendBaseDir), "casdoor")
-	if util.FileExist(filepath.Join(casdoorDir, "index.html")) {
-		return casdoorDir
-	}
-	if util.FileExist(filepath.Join(casdoorDir, "web/build", "index.html")) {
-		return filepath.Join(casdoorDir, "web/build")
+	// next to the folder: the console of an install under the new or the old name
+	for _, name := range []string{"door", "casdoor"} {
+		dir := filepath.Join(filepath.Dir(frontendBaseDir), name)
+		if util.FileExist(filepath.Join(dir, "index.html")) {
+			return dir
+		}
+		if util.FileExist(filepath.Join(dir, "web/build", "index.html")) {
+			return filepath.Join(dir, "web/build")
+		}
 	}
 
 	return path
@@ -166,7 +169,7 @@ func isFastAutoSigninAllowed(ctx *context.Context, user *object.User, applicatio
 		return false, err
 	}
 
-	// signed in to Casdoor with an account of another organization: show the sign-in page of this application
+	// signed in to Door with an account of another organization: show the sign-in page of this application
 	isUserOfApplication, err := object.IsUserOfApplication(user, application)
 	if err != nil || !isUserOfApplication {
 		return false, err
@@ -282,8 +285,8 @@ func StaticFilter(ctx *context.Context) {
 		}
 		dir = strings.ReplaceAll(dir, "\\", "/")
 		ctx.ResponseWriter.WriteHeader(http.StatusNotFound)
-		errorText := fmt.Sprintf("The Casdoor frontend HTML file: \"index.html\" was not found, it should be placed at: \"%s/web/build/index.html\". For more information, see: https://casdoor.org/docs/basic/server-installation/#frontend-1", dir)
-		http.ServeContent(ctx.ResponseWriter, ctx.Request, "Casdoor frontend has encountered error...", time.Now(), strings.NewReader(errorText))
+		errorText := fmt.Sprintf("The Door frontend HTML file: \"index.html\" was not found, it should be placed at: \"%s/web/build/index.html\". For more information, see: https://casdoor.org/docs/basic/server-installation/#frontend-1", dir)
+		http.ServeContent(ctx.ResponseWriter, ctx.Request, "Door frontend has encountered error...", time.Now(), strings.NewReader(errorText))
 		return
 	}
 
@@ -354,7 +357,7 @@ func addWebConfigToHtml(content string) string {
 		return content
 	}
 
-	meta := fmt.Sprintf(`<meta name="casdoor-web-config" content="%s">`, html.EscapeString(string(webConfig)))
+	meta := fmt.Sprintf(`<meta name="door-web-config" content="%s">`, html.EscapeString(string(webConfig)))
 	return strings.Replace(content, "</head>", meta+"</head>", 1)
 }
 
@@ -391,7 +394,7 @@ func addIssuerToHtml(content string, r *http.Request) string {
 		}
 	}
 
-	meta := fmt.Sprintf(`<meta name="casdoor-issuer" content="%s">`, html.EscapeString(issuer))
+	meta := fmt.Sprintf(`<meta name="door-issuer" content="%s">`, html.EscapeString(issuer))
 	return strings.Replace(content, "</head>", meta+"</head>", 1)
 }
 

@@ -66,7 +66,7 @@ function foregroundFor(lightness: number): string {
 
 /**
  * A brand colour picked against a white page is usually far too dark to sit on a
- * dark one — Casdoor's own default, #262626, disappears into the panel it is
+ * dark one — Door's own default, #262626, disappears into the panel it is
  * painted on. antd handled this in its `darkAlgorithm`, which derived a lighter
  * primary from the same hue; this keeps to the one step that matters: a colourful
  * brand is lifted to a usable lightness, and a neutral one (a black or a grey)

@@ -16,7 +16,7 @@ import {useAccount} from "@/hooks/use-account";
  * Landing page of a sign-in through an external SAML identity provider.
  *
  * Unlike `/callback`, the IdP does not hand back an authorization code: it posts a
- * `samlResponse` plus the base64 `relayState` that Casdoor put into the AuthnRequest.
+ * `samlResponse` plus the base64 `relayState` that Door put into the AuthnRequest.
  * The relay state ends in a nonce, under which the request the sign-in started with is
  * kept: `/api/login` needs it to turn the assertion into a session or an answer to the client.
  */

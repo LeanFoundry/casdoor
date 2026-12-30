@@ -17,10 +17,10 @@ package controllers
 import (
 	"fmt"
 
-	"github.com/casdoor/casdoor/captcha"
-	"github.com/casdoor/casdoor/form"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/captcha"
+	"github.com/LeanFoundry/door/form"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 )
 
 // getCaptchaService returns the verifier of a captcha provider, nil for an unknown type

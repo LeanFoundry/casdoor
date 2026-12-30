@@ -21,10 +21,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/i18n"
-	"github.com/casdoor/casdoor/storage"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/i18n"
+	"github.com/LeanFoundry/door/storage"
+	"github.com/LeanFoundry/door/util"
 	"github.com/casdoor/oss"
 )
 
@@ -88,7 +88,7 @@ func GetUploadFileUrl(provider *Provider, fullFilePath string, hasTimestamp bool
 		// provider.Domain = "https://cdn.casbin.com/casdoor/"
 		host = util.GetUrlHost(provider.Domain)
 	} else {
-		// provider.Domain = "http://localhost:8000" or "https://door.casdoor.com"
+		// provider.Domain = "http://localhost:8000" or "https://door.example.com"
 		host = util.UrlJoin(provider.Domain, "/files")
 	}
 

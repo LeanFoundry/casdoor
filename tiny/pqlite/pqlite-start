@@ -1,0 +1,6 @@
+#!/bin/sh
+# Runs the pqlite server that keeps Door's database in $PQLITE_DATA, creating it on the first start.
+# The arguments go to "pqlite serve".
+set -eu
+[ -e "$PQLITE_DATA/pqlite.db" ] || pqlite initdb -D "$PQLITE_DATA"
+exec pqlite serve -D "$PQLITE_DATA" "$@"

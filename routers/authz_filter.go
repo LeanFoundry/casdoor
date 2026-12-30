@@ -24,14 +24,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/controllers"
+	"github.com/LeanFoundry/door/object"
 	"github.com/beego/beego/v2/core/logs"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/controllers"
-	"github.com/casdoor/casdoor/object"
 
+	"github.com/LeanFoundry/door/authz"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/authz"
-	"github.com/casdoor/casdoor/util"
 )
 
 var orgOwnerObject = []string{
@@ -696,7 +696,7 @@ func checkDynamicClientSession(ctx *context.Context, urlPath string) bool {
 	}
 
 	// otherwise it is the browser, sending only the cookie that the token-authenticated response left behind:
-	// sign that session out and go on as anonymous, so the login page and the rest of Casdoor keep working there
+	// sign that session out and go on as anonymous, so the login page and the rest of Door keep working there
 	err = clearSessionOfToken(ctx)
 	if err != nil {
 		responseError(ctx, err.Error())

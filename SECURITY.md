@@ -1,6 +1,6 @@
 # Security Policy
 
-This is a fork of [Casdoor](https://github.com/casdoor/casdoor). Report problems of the fork here,
+Door is a fork of [Casdoor](https://github.com/casdoor/casdoor). Report problems of Door here,
 not to the Casdoor project.
 
 ## Reporting a vulnerability

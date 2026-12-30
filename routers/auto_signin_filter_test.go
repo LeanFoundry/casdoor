@@ -20,9 +20,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/LeanFoundry/door/object"
 	"github.com/beego/beego/v2/server/web/context"
 	"github.com/beego/beego/v2/server/web/session"
-	"github.com/casdoor/casdoor/object"
 )
 
 func TestLinksDoNotSignTheBrowserIn(t *testing.T) {

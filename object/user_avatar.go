@@ -23,8 +23,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casdoor/casdoor/proxy"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/proxy"
+	"github.com/LeanFoundry/door/util"
 )
 
 // maxDownloadSize limits the pages and pictures fetched from other servers, they are held in memory

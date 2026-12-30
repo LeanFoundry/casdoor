@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 )
 
 // finishes fails the test when fn doesn't return, a rename that writes through two connections hangs on SQLite.

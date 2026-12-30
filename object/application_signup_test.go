@@ -17,7 +17,7 @@ package object
 import (
 	"testing"
 
-	"github.com/casdoor/casdoor/form"
+	"github.com/LeanFoundry/door/form"
 )
 
 func TestCombinedEmailOrPhoneSignupItem(t *testing.T) {

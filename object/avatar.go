@@ -23,9 +23,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/proxy"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/proxy"
+	"github.com/LeanFoundry/door/util"
 )
 
 var defaultStorageProvider *Provider = nil

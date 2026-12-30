@@ -24,10 +24,10 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/object"
-	"github.com/casdoor/casdoor/util"
 )
 
 // the body is held in memory before the request is authorized, and the pod has little of it

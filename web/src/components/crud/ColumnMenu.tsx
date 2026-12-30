@@ -17,7 +17,7 @@ export const columnKey = (column: ColumnDef) => column.key ?? column.dataIndex;
 
 /**
  * How many optional columns a list shows before the rest move into the column
- * menu. The Casdoor list APIs return every field of the object and the antd
+ * menu. The Door list APIs return every field of the object and the antd
  * tables rendered all of them, which put /users at 23 columns and 3100px wide in
  * a 1130px card. The column arrays are written most-important-first, so keeping
  * the head of each one and parking the tail behind the menu fits the common case
@@ -34,19 +34,20 @@ const isAlwaysVisible = (column: ColumnDef) => column.key === "op" || column.fix
  * code still reaches everyone who never opened the menu.
  */
 export function useColumnVisibility(columns: ColumnDef[], tableId?: string) {
-  const storageKey = tableId ? `casdoorColumns:${tableId}` : "";
+  const storageKey = tableId ? `doorColumns:${tableId}` : "";
 
   const read = React.useCallback(() => {
     if (!storageKey) {
       return null;
     }
     try {
-      const raw = window.localStorage.getItem(storageKey);
+      // columns chosen before Casdoor was renamed to Door
+      const raw = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(`casdoorColumns:${tableId}`);
       return raw ? (JSON.parse(raw) as string[]) : null;
     } catch {
       return null;
     }
-  }, [storageKey]);
+  }, [storageKey, tableId]);
 
   const [override, setOverride] = React.useState<string[] | null>(read);
   React.useEffect(() => setOverride(read()), [read]);

@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casdoor/casdoor/proxy"
+	"github.com/LeanFoundry/door/proxy"
 )
 
 func TestFederatedKeyOfSilentIssuer(t *testing.T) {

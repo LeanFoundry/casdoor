@@ -14,7 +14,7 @@
 
 // Framework-agnostic helpers shared by the whole app. This is the shadcn port of
 // the legacy web/src/Setting.js: the pure logic is kept identical so that the new
-// UI talks to the Casdoor backend exactly like the antd frontend did, while every
+// UI talks to the Door backend exactly like the antd frontend did, while every
 // antd-specific renderer has been replaced by a shadcn/Tailwind equivalent.
 
 import React from "react";
@@ -73,7 +73,7 @@ export function getFullServerUrl() {
   return `${fullServerUrl}${BasePath}`;
 }
 
-// An OAuth redirect URI on Casdoor's own origin (under its base path) belongs to Casdoor
+// An OAuth redirect URI on Door's own origin (under its base path) belongs to Door
 // itself: that whole path serves the frontend, so no client application can live there.
 // Such a request is signed in directly instead of being answered with a code nobody can collect.
 export function isSelfRedirectUri(redirectUri) {
@@ -93,7 +93,7 @@ export function isSelfRedirectUri(redirectUri) {
 }
 
 export function getOAuthIssuer() {
-  return document.querySelector("meta[name=\"casdoor-issuer\"]")?.getAttribute("content") || getFullServerUrl();
+  return document.querySelector("meta[name=\"door-issuer\"]")?.getAttribute("content") || getFullServerUrl();
 }
 
 export function getOAuthIssuerParam() {
@@ -189,7 +189,7 @@ export function getClickable(text, label: React.ReactNode = text) {
   );
 }
 
-// Sort order coming from the data table, translated to what the Casdoor API expects.
+// Sort order coming from the data table, translated to what the Door API expects.
 export function toApiSortOrder(order?: "asc" | "desc" | null) {
   if (order === "asc") {
     return "ascend";
@@ -221,7 +221,7 @@ export function getAlgorithmNames(themeData) {
 }
 
 /**
- * Casdoor's own wordmark, which `object/init.go` stores as the built-in
+ * Casdoor's wordmark, which older versions stored as the built-in
  * organization's and application's logo. It is not this deployment's brand, so
  * it is treated as no logo at all.
  */
@@ -270,11 +270,11 @@ export const OtherProviderInfo = {
     },
     "Custom": {
       logo: `${StaticBaseUrl}/img/social_custom.png`,
-      url: "https://door.casdoor.com/",
+      url: "https://leanfoundry.github.io/door/",
     },
     "Custom Flexible": {
       logo: `${StaticBaseUrl}/img/social_custom.png`,
-      url: "https://door.casdoor.com/",
+      url: "https://leanfoundry.github.io/door/",
     },
   },
   Captcha: {

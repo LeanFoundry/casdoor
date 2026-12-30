@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LeanFoundry/door/object"
 	"github.com/beego/beego/v2/server/web"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/object"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 

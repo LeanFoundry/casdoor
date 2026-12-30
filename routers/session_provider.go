@@ -20,10 +20,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/core/logs"
 	"github.com/beego/beego/v2/server/web/context"
 	"github.com/beego/beego/v2/server/web/session"
-	"github.com/casdoor/casdoor/util"
 )
 
 const (
@@ -66,7 +66,7 @@ func registerLazySessionProvider(name string, gcInterval time.Duration) {
 
 // GetLazySessionProvider returns the name of the lazy wrapper registered for a beego session provider
 func GetLazySessionProvider(name string) string {
-	return "casdoor_" + name
+	return "door_" + name
 }
 
 func (p *lazySessionProvider) SessionInit(ctx stdcontext.Context, maxLifetime int64, savePath string) error {

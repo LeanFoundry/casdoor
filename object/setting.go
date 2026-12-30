@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 	"github.com/xorm-io/core"
 )
 
@@ -157,7 +157,7 @@ func initBuiltInSetting() *Setting {
 }
 
 // InitSetting applies the setting at startup, then rereads it every minute so that a change saved on
-// another Casdoor instance sharing the same database also takes effect here
+// another Door instance sharing the same database also takes effect here
 func InitSetting() {
 	initBuiltInSetting().apply()
 

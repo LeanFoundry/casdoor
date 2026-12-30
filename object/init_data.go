@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/core/logs"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/util"
 	"github.com/xorm-io/core"
 	"gopkg.in/yaml.v3"
 )

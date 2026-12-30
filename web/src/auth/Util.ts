@@ -250,11 +250,11 @@ export function getSigninRequestUrl(innerParams: URLSearchParams): string {
 }
 
 // where ProviderButtons keeps the request of a SAML sign-in, by its nonce
-export const SAML_QUERY_PREFIX = "casdoor_saml_query_";
+export const SAML_QUERY_PREFIX = "door_saml_query_";
 
 // Keep in sync with consumeAuthNonce() in public/AuthCallbackHandler.js. localStorage, not
 // sessionStorage, so that a sign-in opened in a popup or another tab still finds its nonce.
-const AUTH_NONCE_PREFIX = "casdoor_auth_nonce_";
+const AUTH_NONCE_PREFIX = "door_auth_nonce_";
 const AUTH_NONCE_TTL_MS = 30 * 60 * 1000;
 
 /** Remembers a one-time nonce for a sign-in or link this browser starts with an external provider. */

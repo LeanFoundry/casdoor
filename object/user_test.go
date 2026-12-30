@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 	"github.com/xorm-io/core"
 )
 
@@ -102,7 +102,7 @@ func TestGetMaskedUsers(t *testing.T) {
 	}{
 		{
 			name: "1",
-			args: args{users: []*User{{Password: "casdoor"}, {Password: "casbin"}}},
+			args: args{users: []*User{{Password: "door"}, {Password: "casbin"}}},
 			want: []*User{{Password: "***"}, {Password: "***"}},
 		},
 	}

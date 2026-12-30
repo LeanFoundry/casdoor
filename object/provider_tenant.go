@@ -18,7 +18,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 )
 
 // isTenantProvider reports a provider an organization admin manages, as opposed to the global

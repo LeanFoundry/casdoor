@@ -44,32 +44,32 @@ type HistogramVecInfo struct {
 
 var (
 	ApiThroughput = promauto.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "casdoor_api_throughput",
+		Name: "door_api_throughput",
 		Help: "The throughput of each api access",
 	}, []string{"path", "method"})
 
 	ApiLatency = promauto.NewHistogramVec(prometheus.HistogramOpts{
-		Name: "casdoor_api_latency",
+		Name: "door_api_latency",
 		Help: "API processing latency in milliseconds",
 	}, []string{"path", "method"})
 
 	CpuUsage = promauto.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "casdoor_cpu_usage",
-		Help: "Casdoor cpu usage",
+		Name: "door_cpu_usage",
+		Help: "Door cpu usage",
 	}, []string{"cpuNum"})
 
 	MemoryUsage = promauto.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "casdoor_memory_usage",
-		Help: "Casdoor memory usage in Byte",
+		Name: "door_memory_usage",
+		Help: "Door memory usage in Byte",
 	}, []string{"type"})
 
 	TotalThroughput = promauto.NewGauge(prometheus.GaugeOpts{
-		Name: "casdoor_total_throughput",
-		Help: "The total throughput of casdoor",
+		Name: "door_total_throughput",
+		Help: "The total throughput of door",
 	})
 
 	LoginCounter = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "casdoor_login_total",
+		Name: "door_login_total",
 		Help: "The number of sign-in attempts by result",
 	}, []string{"organization", "application", "result"})
 )
@@ -91,11 +91,11 @@ func GetPrometheusInfo() (*PrometheusInfo, error) {
 	}
 	for _, metricFamily := range metricFamilies {
 		switch metricFamily.GetName() {
-		case "casdoor_api_throughput":
+		case "door_api_throughput":
 			res.ApiThroughput = getGaugeVecInfo(metricFamily)
-		case "casdoor_api_latency":
+		case "door_api_latency":
 			res.ApiLatency = getHistogramVecInfo(metricFamily)
-		case "casdoor_total_throughput":
+		case "door_total_throughput":
 			res.TotalThroughput = metricFamily.GetMetric()[0].GetGauge().GetValue()
 		}
 	}

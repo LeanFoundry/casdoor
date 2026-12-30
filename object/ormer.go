@@ -23,9 +23,9 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/util"
 	xormadapter "github.com/casdoor/xorm-adapter/v3"
 	_ "github.com/lib/pq" // db = postgres
 	"github.com/xorm-io/xorm"
@@ -93,19 +93,24 @@ func InitAdapter() {
 				panic(err)
 			}
 			dir = strings.ReplaceAll(dir, "\\", "/")
-			panic(fmt.Sprintf("The Casdoor config file: \"app.conf\" was not found, it should be placed at: \"%s/conf/app.conf\"", dir))
+			panic(fmt.Sprintf("The Door config file: \"app.conf\" was not found, it should be placed at: \"%s/conf/app.conf\"", dir))
 		}
 	}
 
+	driverName, dataSourceName := useExistingSqliteFile(conf.GetConfigString("driverName"), conf.GetConfigDataSourceName())
+	dataSourceName, dbName, err := resolveLegacyDatabase(driverName, dataSourceName, conf.GetConfigString("dbName"))
+	if err != nil {
+		panic(err)
+	}
+
 	if createDatabase {
-		err := createDatabaseForPostgres(conf.GetConfigString("driverName"), conf.GetConfigDataSourceName(), conf.GetConfigString("dbName"))
+		err = createDatabaseForPostgres(driverName, dataSourceName, dbName)
 		if err != nil {
 			panic(err)
 		}
 	}
 
-	var err error
-	ormer, err = NewAdapter(conf.GetConfigString("driverName"), conf.GetConfigDataSourceName(), conf.GetConfigString("dbName"))
+	ormer, err = NewAdapter(driverName, dataSourceName, dbName)
 	if err != nil {
 		panic(err)
 	}
@@ -179,10 +184,13 @@ func createDatabaseForPostgres(driverName string, dataSourceName string, dbName 
 		}
 		defer db.Close()
 
-		_, err = db.Exec(fmt.Sprintf("CREATE DATABASE \"%s\";", dbName))
-		if err != nil {
-			if !strings.Contains(err.Error(), "already exists") {
-				return err
+		// pqlite has one database, which answers to every name, and no CREATE DATABASE
+		if exists, _ := postgresDatabaseExists(dataSourceName); !exists {
+			_, err = db.Exec(fmt.Sprintf("CREATE DATABASE \"%s\";", dbName))
+			if err != nil {
+				if !strings.Contains(err.Error(), "already exists") {
+					return err
+				}
 			}
 		}
 		schema := util.GetValueFromDataSourceName("search_path", dataSourceName)

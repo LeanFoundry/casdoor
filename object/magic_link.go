@@ -26,9 +26,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/i18n"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/i18n"
+	"github.com/LeanFoundry/door/util"
 )
 
 // MagicLink is a one-time sign-in link that was mailed to an email address. Only the
@@ -100,7 +100,7 @@ func getMagicLinkOrigin(host string, lang string) (string, error) {
 	return originFrontend, nil
 }
 
-// isValidSigninPath keeps the link on Casdoor's own sign-in pages, the path is the one
+// isValidSigninPath keeps the link on Door's own sign-in pages, the path is the one
 // the browser that asked for the link was on.
 func isValidSigninPath(signinPath string) bool {
 	if signinPath == "" || len(signinPath) > 1000 || strings.ContainsAny(signinPath, "#\\") {

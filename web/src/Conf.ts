@@ -61,7 +61,7 @@ export function initConfigFromCookie() {
   try {
     const curCookie = Cookie.parse(document.cookie);
     // a page embedded in another site gets no cookie, the server also puts the config into the page
-    const raw = curCookie["jsonWebConfig"] ?? document.querySelector<HTMLMetaElement>("meta[name='casdoor-web-config']")?.content;
+    const raw = curCookie["jsonWebConfig"] ?? document.querySelector<HTMLMetaElement>("meta[name='door-web-config']")?.content;
     if (!raw || raw === "null") {
       return;
     }

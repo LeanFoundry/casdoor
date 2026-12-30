@@ -28,7 +28,7 @@ import * as AuthBackend from "@/backend/AuthBackend";
 import {getSignupItemField, validateSignupItems} from "@/lib/signup-validation";
 import * as Setting from "@/lib/setting";
 
-/** The signup items Casdoor can render; anything else falls back to a text input. */
+/** The signup items Door can render; anything else falls back to a text input. */
 const SIMPLE_TEXT_ITEMS: Record<string, string> = {
   "Affiliation": "user:Affiliation",
   "ID card": "user:ID card",

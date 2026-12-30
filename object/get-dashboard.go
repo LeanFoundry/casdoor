@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casdoor/casdoor/conf"
+	"github.com/LeanFoundry/door/conf"
 )
 
 type DashboardDateItem struct {

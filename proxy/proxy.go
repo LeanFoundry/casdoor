@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casdoor/casdoor/conf"
+	"github.com/LeanFoundry/door/conf"
 	"golang.org/x/net/proxy"
 )
 

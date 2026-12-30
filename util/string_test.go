@@ -60,7 +60,7 @@ func TestCamelToSnakeCase(t *testing.T) {
 		input       string
 		expected    interface{}
 	}{
-		{"Should be return casdor_is_the_best", "CasdoorIsTheBest", "casdoor_is_the_best"},
+		{"Should be return casdor_is_the_best", "DoorIsTheBest", "door_is_the_best"},
 		{"Should be return lorem_ipsum", "Lorem Ipsum", "lorem_ipsum"},
 		{"Should be return Lorem Ipsum", "lorem Ipsum", "lorem_ipsum"},
 		{"Should be return lorem_ipsum", "lorem ipsum", "loremipsum"},
@@ -103,7 +103,7 @@ func TestGetId(t *testing.T) {
 		input       []string
 		expected    interface{}
 	}{
-		{"Scenery one", []string{"admin", "casdoor"}, "admin/casdoor"},
+		{"Scenery one", []string{"admin", "door"}, "admin/door"},
 		{"Scenery two", []string{"admin", "casbin"}, "admin/casbin"},
 		{"Scenery three", []string{"test", "lorem ipsum"}, "test/lorem ipsum"},
 	}

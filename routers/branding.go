@@ -24,8 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeanFoundry/door/object"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/object"
 )
 
 const webManifestPath = "/manifest.webmanifest"
@@ -36,7 +36,7 @@ var (
 )
 
 // addBrandingToHtml puts the application's name, description, icon and manifest into index.html, so link previews
-// and the home-screen / PWA surface, which read the raw HTML without running the app, show them instead of Casdoor's
+// and the home-screen / PWA surface, which read the raw HTML without running the app, show them instead of Door's
 func addBrandingToHtml(content string, organizationThemeCookie *OrganizationThemeCookie) string {
 	title := html.EscapeString(organizationThemeCookie.DisplayName)
 	description := html.EscapeString(organizationThemeCookie.Description)

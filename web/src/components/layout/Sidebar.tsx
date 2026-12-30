@@ -28,10 +28,11 @@ import {
 import {getNavGroups, shouldFlattenNav, type NavGroup, type NavItem} from "@/lib/nav";
 import * as Setting from "@/lib/setting";
 import {useAccount} from "@/hooks/use-account";
+import {useSelectedOrganization} from "@/hooks/use-organization";
 import {useIsDark} from "@/hooks/use-theme";
 import {cn} from "@/lib/utils";
 
-const OPEN_GROUPS_KEY = "casdoor.openNavGroups";
+const OPEN_GROUPS_KEY = "door.openNavGroups";
 
 function readOpenGroups(): string[] | null {
   try {
@@ -61,6 +62,7 @@ const NavLink = React.forwardRef<
   HTMLAnchorElement,
   {item: NavItem; onNavigate?: () => void} & React.ComponentPropsWithoutRef<"a">
     >(({item, onNavigate, onClick, ...props}, ref) => {
+      const Icon = item.icon;
       const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
         onClick?.(event);
         onNavigate?.();
@@ -75,7 +77,8 @@ const NavLink = React.forwardRef<
       }
       return (
         <Link ref={ref} to={item.key} onClick={handleClick} {...props}>
-          {item.label}
+          {Icon ? <Icon /> : null}
+          <span>{item.label}</span>
         </Link>
       );
     });
@@ -174,8 +177,9 @@ export function AppSidebar({onNavigate}: {onNavigate?: () => void}) {
   // the rail only shrinks to icons on a desktop; the mobile sheet is always full width
   const collapsed = state === "collapsed" && !isMobile;
 
-  const organization = account?.organization;
-  // the organization brands its own console, and may brand light and dark apart
+  // unlike web-old, the brand follows the organization picked in the header
+  const organization = useSelectedOrganization();
+  // an organization may brand light and dark apart
   const siderLogo = Setting.getThemedLogo(organization?.logo, organization?.logoDark, [isDark ? "dark" : "light"]);
   // collapsed the organization's favicon fits where its wordmark does not
   const headerImage = collapsed ? organization?.favicon || siderLogo : siderLogo;
@@ -198,7 +202,9 @@ export function AppSidebar({onNavigate}: {onNavigate?: () => void}) {
     return location.pathname === "/" ? "/home" : groups[0]?.key;
   }, [groups, location.pathname]);
 
-  const [openGroups, setOpenGroups] = React.useState<string[]>(() => readOpenGroups() ?? []);
+  const [openGroups, setOpenGroups] = React.useState<string[]>(
+    () => readOpenGroups() ?? groups.filter((group) => !group.closed).map((group) => group.key),
+  );
 
   React.useEffect(() => {
     if (activeGroupKey && !openGroups.includes(activeGroupKey)) {
@@ -251,7 +257,15 @@ export function AppSidebar({onNavigate}: {onNavigate?: () => void}) {
                   )),
                 )
                 : groups.map((group) =>
-                  collapsed ? (
+                  group.headless ? (
+                    group.items.map((item) => (
+                      <SidebarMenuItem key={item.key}>
+                        <SidebarMenuButton asChild tooltip={item.label} isActive={isItemActive(item.key)}>
+                          <NavLink item={item} onNavigate={onNavigate} />
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))
+                  ) : collapsed ? (
                     <CollapsedGroup
                       key={group.key}
                       group={group}

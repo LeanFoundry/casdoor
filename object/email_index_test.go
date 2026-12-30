@@ -21,7 +21,7 @@ import (
 )
 
 func TestEmailIndexSurvivesRestarts(t *testing.T) {
-	if os.Getenv("casdoorTestPostgres") == "" {
+	if os.Getenv("doorTestPostgres") == "" {
 		t.Skip("the index exists on Postgres only")
 	}
 	initTestDb(t)

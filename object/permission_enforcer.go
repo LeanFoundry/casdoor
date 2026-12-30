@@ -20,12 +20,12 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/util"
 	"github.com/casbin/casbin/v2"
 	"github.com/casbin/casbin/v2/config"
 	"github.com/casbin/casbin/v2/log"
 	"github.com/casbin/casbin/v2/model"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/util"
 	xormadapter "github.com/casdoor/xorm-adapter/v3"
 )
 
@@ -119,7 +119,7 @@ func checkPermissionAdapter(permission *Permission) error {
 		return err
 	}
 	if adapter == nil {
-		return fmt.Errorf("the adapter: %s of permission: %s is not found in its organization or does not use the same DB as Casdoor", permission.Adapter, permission.GetId())
+		return fmt.Errorf("the adapter: %s of permission: %s is not found in its organization or does not use the same DB as Door", permission.Adapter, permission.GetId())
 	}
 
 	return nil

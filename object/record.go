@@ -24,9 +24,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/util"
 )
 
 var (

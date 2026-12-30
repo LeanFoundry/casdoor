@@ -61,7 +61,7 @@ func isOldInstance(p *process.Process) (bool, string) {
 	}
 
 	name := getExeName(exe)
-	if strings.Contains(name, "casdoor") {
+	if name == "door" || strings.Contains(name, "casdoor") {
 		return true, exe
 	}
 

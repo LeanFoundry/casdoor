@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest a new feature or an improvement for this fork of Casdoor
+description: Suggest a new feature or an improvement for Door
 labels: ["enhancement"]
 body:
   - type: markdown
@@ -7,7 +7,7 @@ body:
       value: |
         **Please write in English**, so that every maintainer and user can follow the issue.
 
-        Search the [existing issues](https://github.com/LeanFoundry/casdoor/issues) and the [manual](https://leanfoundry.github.io/casdoor/manual.html) first.
+        Search the [existing issues](https://github.com/LeanFoundry/door/issues) and the [manual](https://leanfoundry.github.io/door/manual.html) first.
   - type: textarea
     id: problem
     attributes:

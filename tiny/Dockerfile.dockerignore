@@ -6,4 +6,5 @@ tiny/dist
 tiny/k8s
 web-old
 web/build
+web/build-temp
 web/node_modules

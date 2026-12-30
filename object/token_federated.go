@@ -24,8 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casdoor/casdoor/proxy"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/proxy"
+	"github.com/LeanFoundry/door/util"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
 )

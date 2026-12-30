@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casdoor/casdoor/object"
+	"github.com/LeanFoundry/door/object"
 )
 
 func TestRefusedDeviceApprovalKeepsTheUserCode(t *testing.T) {

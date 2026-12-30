@@ -23,10 +23,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 )
 
-const MfaRememberCookieName = "casdoor_mfa_remember"
+const MfaRememberCookieName = "door_mfa_remember"
 
 func getMfaRememberSignature(user *User, deadline string) (string, error) {
 	cert, err := getCert("admin", "cert-built-in")

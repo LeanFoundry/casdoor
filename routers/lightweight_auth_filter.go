@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/core/logs"
 	"github.com/beego/beego/v2/server/web/context"
-	"github.com/casdoor/casdoor/util"
 )
 
 const (
@@ -96,7 +96,7 @@ func serveAuthCallbackPage(ctx *context.Context) bool {
 		return false
 	}
 
-	if ctx.Input.Query("__casdoor_callback_react") == "1" {
+	if ctx.Input.Query("__door_callback_react") == "1" {
 		return false
 	}
 
@@ -161,13 +161,13 @@ func serveAuthCallbackPage(ctx *context.Context) bool {
 	<script src="/AuthCallbackHandler.js"></script>
 	<script>
 		(function() {
-			if (!window.CasdoorAuthCallback || typeof window.CasdoorAuthCallback.run !== "function") {
+			if (!window.DoorAuthCallback || typeof window.DoorAuthCallback.run !== "function") {
 				document.getElementById("callback-spinner").style.display = "none";
 				document.getElementById("callback-status").textContent = "Failed to load callback handler.";
 				return;
 			}
 
-			window.CasdoorAuthCallback.run();
+			window.DoorAuthCallback.run();
 		})();
 	</script>
 </body>

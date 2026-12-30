@@ -4,7 +4,7 @@ import {useLogout} from "@/hooks/use-logout";
 
 /**
  * Shown in place of the whole console when the organization turns on "Disable
- * console": Casdoor is then only an identity provider for its regular users, so
+ * console": Door is then only an identity provider for its regular users, so
  * signing out is the only thing left to offer them.
  */
 export function ConsoleDisabledPage() {

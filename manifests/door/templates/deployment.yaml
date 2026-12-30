@@ -1,0 +1,206 @@
+{{- $driver := include "door.driver" . -}}
+{{- $image := printf "%s/%s:%s" .Values.image.repository .Values.image.name (.Values.image.tag | default .Chart.AppVersion) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "door.fullname" . }}
+  labels:
+    {{- include "door.labels" . | nindent 4 }}
+spec:
+  # sessions are files of the pod, so there is only one
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "door.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- if not .Values.configFromSecret }}
+        checksum/config: {{ tpl .Values.config . | sha256sum }}
+        {{- end }}
+        {{- if and .Values.initData.enabled (not .Values.initData.existingSecret) (eq (int .Values.initData.watchInterval) 0) }}
+        checksum/init-data: {{ .Values.initData.data | toJson | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "door.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "door.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if or .Values.initContainersEnabled (eq $driver "pqlite") }}
+      initContainers:
+        {{- if eq $driver "pqlite" }}
+        # restartPolicy Always: runs beside the server, started before it and stopped after it
+        - name: pqlite
+          restartPolicy: Always
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- with .Values.pqlite.image }}
+          image: {{ printf "%s/%s:%s" .repository .name (.tag | default $.Chart.AppVersion) | quote }}
+          {{- end }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [-h, 127.0.0.1]
+          startupProbe:
+            exec:
+              command: [nc, -z, 127.0.0.1, "5432"]
+            periodSeconds: 1
+            failureThreshold: 120
+          resources:
+            {{- toYaml .Values.pqlite.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+        {{- end }}
+        {{- if .Values.initContainersEnabled }}
+        {{- tpl .Values.initContainers . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      {{- if .Values.priorityClassName }}
+      priorityClassName: {{ .Values.priorityClassName | quote }}
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: RUNNING_IN_DOCKER
+              value: "true"
+            {{- if .Values.initAdminPassword.existingSecret }}
+            - name: initAdminPassword
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.initAdminPassword.existingSecret }}
+                  key: {{ .Values.initAdminPassword.existingSecretKey | default "initAdminPassword" }}
+            {{- else if .Values.initAdminPassword.value }}
+            - name: initAdminPassword
+              value: {{ .Values.initAdminPassword.value | quote }}
+            {{- end }}
+            {{- if .Values.initData.enabled }}
+            - name: initDataFile
+              value: {{ printf "/init-data/%s" (include "door.initDataKey" .) | quote }}
+            - name: initDataMerge
+              value: {{ .Values.initData.merge | quote }}
+            - name: initDataWatchInterval
+              value: {{ .Values.initData.watchInterval | quote }}
+            {{- end }}
+            {{- range .Values.envFromSecret }}
+            - name: {{ .name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secretName }}
+                  key: {{ .key }}
+            {{- end }}
+            {{- range .Values.envFromConfigmap }}
+            - name: {{ .name }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .configmapName }}
+                  key: {{ .key }}
+            {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- range . }}
+            - {{ if eq .type "secret" }}secretRef{{ else }}configMapRef{{ end }}:
+                name: {{ .name }}
+            {{- end }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          {{- range $name := list "startup" "liveness" "readiness" }}
+          {{- with index $.Values.probe $name }}
+          {{- if .enabled }}
+          {{ $name }}Probe:
+            httpGet:
+              path: {{ $.Values.probe.path }}
+              port: http
+            initialDelaySeconds: {{ .initialDelaySeconds }}
+            periodSeconds: {{ .periodSeconds }}
+            timeoutSeconds: {{ .timeoutSeconds }}
+            failureThreshold: {{ .failureThreshold }}
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if ne $driver "postgres" }}
+            - name: data
+              mountPath: /data
+            {{- end }}
+            {{- if .Values.defaultConfigVolumeEnabled }}
+            - name: config-volume
+              mountPath: /conf
+            {{- end }}
+            {{- if .Values.initData.enabled }}
+            - name: init-data
+              mountPath: /init-data
+              readOnly: true
+            {{- end }}
+            {{- if .Values.extraVolumeMounts }}
+            {{- toYaml .Values.extraVolumeMounts | nindent 12 }}
+            {{- end }}
+        {{- if .Values.extraContainersEnabled }}
+        {{- .Values.extraContainers | nindent 8 }}
+        {{- end }}
+      volumes:
+        # sessions and uploads
+        - name: tmp
+          emptyDir:
+            sizeLimit: 160Mi
+        {{- if ne $driver "postgres" }}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "door.claimName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        {{- if .Values.defaultConfigVolumeEnabled }}
+        - name: config-volume
+          secret:
+            secretName: {{ include "door.configSecretName" . }}
+            items:
+              - key: app.conf
+                path: app.conf
+        {{- end }}
+        {{- if .Values.initData.enabled }}
+        - name: init-data
+          secret:
+            secretName: {{ include "door.initDataSecretName" . }}
+            items:
+              - key: {{ include "door.initDataKey" . }}
+                path: {{ include "door.initDataKey" . }}
+        {{- end }}
+        {{- if .Values.extraVolumes }}
+        {{- toYaml .Values.extraVolumes | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

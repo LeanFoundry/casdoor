@@ -21,8 +21,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casdoor/casdoor/conf"
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/conf"
+	"github.com/LeanFoundry/door/util"
 	xormadapter "github.com/casdoor/xorm-adapter/v3"
 	"github.com/xorm-io/core"
 	"github.com/xorm-io/xorm"
@@ -329,7 +329,7 @@ func (adapter *Adapter) InitAdapter() error {
 	}
 	engine := cached.(*xorm.Engine)
 
-	// no cache for the table: it can be dropped outside of Casdoor
+	// no cache for the table: it can be dropped outside of Door
 	xa, err := xormadapter.NewAdapterByEngineWithTableName(engine, adapter.Table, "")
 	if err != nil {
 		return err
@@ -395,7 +395,7 @@ func CheckSameDbAdapterTable(adapter *Adapter) error {
 	}
 	for _, otherAdapter := range sameDbAdapters {
 		if otherAdapter.Owner != adapter.Owner && strings.EqualFold(getSameDbAdapterTable(otherAdapter), table) {
-			return fmt.Errorf("the table: %s is already used by Casdoor or another organization", table)
+			return fmt.Errorf("the table: %s is already used by Door or another organization", table)
 		}
 	}
 
@@ -417,7 +417,7 @@ func CheckSameDbAdapterTable(adapter *Adapter) error {
 		}
 	}
 
-	return fmt.Errorf("the table: %s is already used by Casdoor or another organization", table)
+	return fmt.Errorf("the table: %s is already used by Door or another organization", table)
 }
 
 func CheckAdapterHost(adapter *Adapter) error {

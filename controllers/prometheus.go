@@ -15,7 +15,7 @@
 package controllers
 
 import (
-	"github.com/casdoor/casdoor/object"
+	"github.com/LeanFoundry/door/object"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -59,7 +59,7 @@ func (c *ApiController) GetMetrics() {
 		return
 	}
 
-	promhttp.Handler().ServeHTTP(c.Ctx.ResponseWriter, c.Ctx.Request)
+	promhttp.HandlerFor(object.MetricsGatherer, promhttp.HandlerOpts{}).ServeHTTP(c.Ctx.ResponseWriter, c.Ctx.Request)
 }
 
 func (c *ApiController) requireGlobalMetricsKey(accessKey string, accessSecret string) bool {

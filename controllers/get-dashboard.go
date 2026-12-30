@@ -14,7 +14,7 @@
 
 package controllers
 
-import "github.com/casdoor/casdoor/object"
+import "github.com/LeanFoundry/door/object"
 
 // GetDashboard
 // @Title GetDashboard

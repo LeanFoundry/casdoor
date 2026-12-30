@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casdoor/casdoor/object"
+	"github.com/LeanFoundry/door/object"
 )
 
 func addScopeApp(t *testing.T) (*object.User, *object.Application) {

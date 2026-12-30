@@ -16,8 +16,8 @@ import {
   YAxis,
 } from "recharts";
 import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card";
-import {ActivityHeatmap} from "@/components/common/ActivityHeatmap";
 import {Loading} from "@/components/common/Loading";
+import {SigninChart} from "@/components/common/SigninChart";
 import {PageHeader} from "@/components/crud/PageHeader";
 import {useAccount} from "@/hooks/use-account";
 import * as DashboardBackend from "@/backend/DashboardBackend";
@@ -97,7 +97,6 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [data, setData] = React.useState<any>(null);
   const [providerData, setProviderData] = React.useState<any[] | null>(null);
-  const [mfaData, setMfaData] = React.useState<any>(null);
   const [heatmapData, setHeatmapData] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -128,13 +127,11 @@ export default function Dashboard() {
     Promise.allSettled([
       DashboardBackend.getDashboard(org),
       DashboardBackend.getDashboardProviders(org),
-      DashboardBackend.getDashboardMfa(org),
       DashboardBackend.getDashboardHeatmap(org),
     ])
-      .then(([dash, providers, mfa, heatmap]) => {
+      .then(([dash, providers, heatmap]) => {
         apply(dash, setData);
         apply(providers, setProviderData);
-        apply(mfa, setMfaData);
         apply(heatmap, setHeatmapData);
       })
       .finally(() => setLoading(false));
@@ -197,7 +194,6 @@ export default function Dashboard() {
   const at = (key: string, index: number) => (Array.isArray(data[key]) ? data[key][index] ?? 0 : 0);
   const userCounts: number[] = data.userCounts ?? Array(31).fill(0);
 
-  const mfaRate = mfaData && mfaData.total > 0 ? (mfaData.enabled / mfaData.total) * 100 : 0;
   const providerSlices = (providerData ?? []).map((item: any) => ({
     name: item.type || i18next.t("general:None"),
     value: item.count,
@@ -209,23 +205,23 @@ export default function Dashboard() {
 
       {/* Key metrics */}
       {/* Eight across only once there is room for the labels; below that they
-          truncate to "New users / 30..." and stop meaning anything */}
+          are cut off and stop meaning anything */}
       <div id="statistic" className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-8">
         <StatCard title={i18next.t("home:Total users")} value={userCounts[30] ?? 0} icon={<Users />} to="/users" />
         <StatCard
-          title={i18next.t("home:New users today")}
+          title={i18next.t("home:New today")}
           value={Math.max(0, (userCounts[30] ?? 0) - (userCounts[29] ?? 0))}
           icon={<UserPlus />}
           to="/users"
         />
         <StatCard
-          title={i18next.t("home:New users / 7 days")}
+          title={i18next.t("home:New in 7 days")}
           value={Math.max(0, (userCounts[30] ?? 0) - (userCounts[23] ?? 0))}
           icon={<UserPlus />}
           to="/users"
         />
         <StatCard
-          title={i18next.t("home:New users / 30 days")}
+          title={i18next.t("home:New in 30 days")}
           value={Math.max(0, (userCounts[30] ?? 0) - (userCounts[0] ?? 0))}
           icon={<UserPlus />}
           to="/users"
@@ -323,91 +319,7 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {/* MFA coverage + sign-in heatmap */}
-      <div className="grid gap-4 xl:grid-cols-[4fr_8fr] [&>*]:min-w-0">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{i18next.t("user:MFA accounts")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex h-[200px] items-center justify-center gap-10">
-              {mfaData ? (
-                <>
-                  <MfaRing percent={mfaRate} />
-                  <div className="space-y-4 text-sm">
-                    <div>
-                      <div className="text-2xl font-semibold text-primary">{mfaData.enabled}</div>
-                      <div className="text-muted-foreground">{i18next.t("general:Enabled")}</div>
-                    </div>
-                    <div>
-                      <div className="text-2xl font-semibold text-muted-foreground">{mfaData.disabled}</div>
-                      <div className="text-muted-foreground">{i18next.t("general:Disable")}</div>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                  <Plug className="h-8 w-8 opacity-40" strokeWidth={1.5} />
-                  <span className="text-sm">{i18next.t("general:No data")}</span>
-                  <Link to="/providers" className="text-sm underline underline-offset-4 hover:text-foreground">
-                    {i18next.t("application:Providers")}
-                  </Link>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{i18next.t("application:Signin")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {heatmapData?.data ? (
-              <div className="overflow-x-auto scrollbar-thin">
-                <ActivityHeatmap
-                  data={heatmapData.data}
-                  maxCount={heatmapData.maxCount}
-                  dateRange={heatmapData.dateRange}
-                />
-              </div>
-            ) : (
-              <div className="flex h-[180px] items-center justify-center text-muted-foreground">
-                {i18next.t("general:None")}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  );
-}
-
-/** the circular MFA-adoption gauge, drawn as a plain SVG ring */
-function MfaRing({percent}: {percent: number}) {
-  const radius = 56;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - Math.min(Math.max(percent, 0), 100) / 100);
-
-  return (
-    <div className="relative h-[130px] w-[130px]">
-      <svg viewBox="0 0 130 130" className="h-full w-full -rotate-90">
-        <circle cx="65" cy="65" r={radius} className="fill-none stroke-muted" strokeWidth="10" />
-        <circle
-          cx="65"
-          cy="65"
-          r={radius}
-          className="fill-none stroke-primary transition-[stroke-dashoffset]"
-          strokeWidth="10"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-xl font-bold text-primary">{percent.toFixed(2)}%</span>
-        <span className="text-xs text-muted-foreground">MFA</span>
-      </div>
+      {heatmapData?.data ? <SigninChart data={heatmapData.data} lastDay={heatmapData.dateRange[1]} /> : null}
     </div>
   );
 }

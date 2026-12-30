@@ -20,17 +20,6 @@ export function ApplicationAuthenticationTab({application, updateField}: Applica
       <FormRow labelKey="ldap:Default group">
         <Input value={application.defaultGroup ?? ""} onChange={(e) => updateField("defaultGroup", e.target.value)} />
       </FormRow>
-      <FormRow labelKey="application:Enable signup">
-        <Switch checked={!!application.enableSignUp} onCheckedChange={(v) => updateField("enableSignUp", v)} />
-      </FormRow>
-      {application.enableSignUp ? (
-        <FormRow labelKey="application:Disable self signup">
-          <Switch
-            checked={!!application.disableSelfSignup}
-            onCheckedChange={(v) => updateField("disableSelfSignup", v)}
-          />
-        </FormRow>
-      ) : null}
       <FormRow labelKey="application:Disable signin">
         <Switch checked={!!application.disableSignin} onCheckedChange={(v) => updateField("disableSignin", v)} />
       </FormRow>
@@ -53,7 +42,7 @@ export function ApplicationAuthenticationTab({application, updateField}: Applica
         <Switch
           checked={!!application.enableAutoSignin}
           onCheckedChange={(v) => {
-            // auto signin reuses the Casdoor session, so it needs one to exist
+            // auto signin reuses the Door session, so it needs one to exist
             if (v && !application.enableSigninSession) {
               Setting.showMessage(
                 "error",

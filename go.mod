@@ -1,4 +1,4 @@
-module github.com/casdoor/casdoor
+module github.com/LeanFoundry/door
 
 go 1.26.0
 

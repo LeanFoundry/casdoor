@@ -24,14 +24,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/server/web"
-	"github.com/casdoor/casdoor/util"
 	"github.com/xorm-io/core"
 )
 
 var (
-	CasdoorApplication  = "app-built-in"
-	CasdoorOrganization = "built-in"
+	DoorApplication  = "app-built-in"
+	DoorOrganization = "built-in"
 )
 
 type SessionInfo struct {
@@ -410,7 +410,7 @@ func DeleteUserSessionId(owner string, name string, beegoSessionId string) error
 	return nil
 }
 
-// LogoutSession ends one Casdoor session of the user together with its tokens, and tells the OIDC
+// LogoutSession ends one Door session of the user together with its tokens, and tells the OIDC
 // and SAML applications signed in with it and the notification providers, while the user's other
 // sessions are left alone
 func LogoutSession(owner string, name string, sessionId string, host string) error {

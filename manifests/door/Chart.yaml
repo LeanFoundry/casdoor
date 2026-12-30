@@ -1,0 +1,19 @@
+apiVersion: v2
+name: door
+description: A lightweight identity provider for small self-hosted clusters, a fork of Casdoor v4.27.1. It federates external logins into local accounts over OAuth, OIDC and SAML
+type: application
+version: 1.1.0
+appVersion: 1.1.0
+home: https://github.com/LeanFoundry/door
+icon: https://leanfoundry.github.io/door/icon.svg
+keywords:
+  - door
+  - iam
+  - sso
+  - oauth
+  - oidc
+  - saml
+  - authentication
+annotations:
+  artifacthub.io/category: security
+  artifacthub.io/license: Apache-2.0

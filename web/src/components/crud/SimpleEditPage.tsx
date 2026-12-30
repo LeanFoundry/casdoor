@@ -14,7 +14,7 @@ import {EditPageShell} from "@/components/crud/EditPageShell";
 import {FormGrid, FormRow} from "@/components/crud/FormRow";
 import NotFoundPage from "@/pages/NotFoundPage";
 import {useEditRecord} from "@/hooks/use-edit-record";
-import {getModeTitleKey, submitEdit, type CasdoorResponse, type EditMode} from "@/lib/crud";
+import {getModeTitleKey, submitEdit, type DoorResponse, type EditMode} from "@/lib/crud";
 import * as Setting from "@/lib/setting";
 
 type Ctx = {record: any; mode: EditMode; reload: () => void};
@@ -67,9 +67,9 @@ export interface SimpleEditPageProps {
   titleKey: string;
   backTo: string;
   fields: EditField[];
-  fetch: () => Promise<CasdoorResponse<any>>;
-  add: (record: any) => Promise<CasdoorResponse>;
-  update: (record: any) => Promise<CasdoorResponse>;
+  fetch: () => Promise<DoorResponse<any>>;
+  add: (record: any) => Promise<DoorResponse>;
+  update: (record: any) => Promise<DoorResponse>;
   /** deps of the fetch, usually the route params */
   deps?: React.DependencyList;
   /** where to go after "Save" (not "Save & Exit") when the name changed */
@@ -79,7 +79,7 @@ export interface SimpleEditPageProps {
    * Only for what a reload cannot reach: a record the server renamed is no longer
    * where the page would look for it.
    */
-  onAdded?: (record: any, res: CasdoorResponse) => Record<string, any> | undefined;
+  onAdded?: (record: any, res: DoorResponse) => Record<string, any> | undefined;
   transform?: (record: any) => any;
   /** told the organization of the record, for the pages whose options belong to it */
   onOwnerChange?: (owner: string) => void;
@@ -93,7 +93,7 @@ export interface SimpleEditPageProps {
 }
 
 /**
- * Config-driven edit page. The Casdoor edit pages are all "load object, render a
+ * Config-driven edit page. The Door edit pages are all "load object, render a
  * list of labelled fields, POST it back", so they are expressed as data here and
  * only the genuinely custom ones (application, user, provider) are hand-written.
  */

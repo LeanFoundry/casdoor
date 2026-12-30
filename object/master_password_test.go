@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casdoor/casdoor/cred"
+	"github.com/LeanFoundry/door/cred"
 	"github.com/xorm-io/core"
 )
 

@@ -21,7 +21,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -68,7 +68,7 @@ func generateLogoutToken(application *Application, user *User, signinToken *Toke
 		},
 	}
 
-	// The raw id is the Casdoor session cookie, so only its hash leaves Casdoor, the one in the ID token's "sid"
+	// The raw id is the Door session cookie, so only its hash leaves Door, the one in the ID token's "sid"
 	if sessionId != "" {
 		claims.Sid = GetSessionIdHash(sessionId)
 	}
@@ -94,7 +94,7 @@ func generateLogoutToken(application *Application, user *User, signinToken *Toke
 
 // SendBackchannelLogout sends OIDC Back-Channel Logout tokens to all registered
 // backchannel_logout_uri endpoints for applications that have active tokens for the user.
-// With a sessionId, only the applications signed in with that Casdoor session are told and the
+// With a sessionId, only the applications signed in with that Door session are told and the
 // logout token carries its "sid", without one every session of the user at the applications ends.
 // See https://openid.net/specs/openid-connect-backchannel-1_0.html
 func SendBackchannelLogout(organization, username, sessionId, host string) {

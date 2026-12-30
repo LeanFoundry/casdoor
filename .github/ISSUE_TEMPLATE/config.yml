@@ -1,10 +1,10 @@
 blank_issues_enabled: false
 contact_links:
   - name: Manual
-    url: https://leanfoundry.github.io/casdoor/manual.html
+    url: https://leanfoundry.github.io/door/manual.html
     about: Install and use this fork
   - name: Security vulnerability
-    url: https://github.com/LeanFoundry/casdoor/security/policy
+    url: https://github.com/LeanFoundry/door/security/policy
     about: Report it privately, not in a public issue
   - name: The original Casdoor
     url: https://github.com/casdoor/casdoor/issues

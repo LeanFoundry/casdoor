@@ -17,25 +17,24 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
+	"github.com/LeanFoundry/door/authz"
+	"github.com/LeanFoundry/door/object"
+	"github.com/LeanFoundry/door/util/testdb"
 	"github.com/beego/beego/v2/server/web"
 	"github.com/beego/beego/v2/server/web/session"
-	"github.com/casdoor/casdoor/authz"
-	"github.com/casdoor/casdoor/object"
 )
 
 func TestRefusedTokenAnswerHasCorsHeaders(t *testing.T) {
-	t.Setenv("driverName", "sqlite")
-	t.Setenv("dataSourceName", "file:"+filepath.Join(t.TempDir(), "casdoor.db")+"?cache=shared&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	testdb.Use(t)
 	t.Chdir("conf") // the configuration is read from ../conf
 	object.InitConfig()
 	object.InitDb()
 	object.InitUserManager()
 	authz.InitApi()
 
-	manager, err := session.NewManager("memory", session.NewManagerConfig(session.CfgCookieName("casdoor_session_id"), session.CfgSetCookie(true), session.CfgGcLifeTime(3600), session.CfgMaxLifeTime(3600)))
+	manager, err := session.NewManager("memory", session.NewManagerConfig(session.CfgCookieName("door_session_id"), session.CfgSetCookie(true), session.CfgGcLifeTime(3600), session.CfgMaxLifeTime(3600)))
 	if err != nil {
 		t.Fatal(err)
 	}

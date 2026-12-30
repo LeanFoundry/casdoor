@@ -1,80 +1,39 @@
 import i18next from "i18next";
 import {CheckboxTree, type TreeNode} from "@/components/common/CheckboxTree";
+import {getAllNavGroups} from "@/lib/nav";
 
-/**
- * The console navigation grouped the way the sidebar groups it, so an
- * organization can hide a whole section in one click. Ported from
- * web/src/common/NavItemTree.js — the keys are the stored `navItems` values and
- * must not change.
- */
+/** The console menu as a tree, so an organization can hide a whole section in one click. */
 function getNavItemNodes(): TreeNode[] {
   return [
     {
       key: "all",
       title: i18next.t("general:All"),
-      children: [
-        {
-          key: "/home-top",
-          title: i18next.t("general:Home"),
-          children: [
-            {key: "/", title: i18next.t("general:Dashboard")},
-            {key: "/shortcuts", title: i18next.t("general:Shortcuts")},
-            {key: "/apps", title: i18next.t("general:Apps")},
-          ],
-        },
-        {
-          key: "/orgs-top",
-          title: i18next.t("general:User Management"),
-          children: [
-            {key: "/organizations", title: i18next.t("general:Organizations")},
-            {key: "/groups", title: i18next.t("general:Groups")},
-            {key: "/users", title: i18next.t("general:Users")},
-            {key: "/invitations", title: i18next.t("general:Invitations")},
-          ],
-        },
-        {
-          key: "/applications-top",
-          title: i18next.t("general:Identity"),
-          children: [
-            {key: "/applications", title: i18next.t("general:Applications")},
-            {key: "/providers", title: i18next.t("application:Providers")},
-            {key: "/resources", title: i18next.t("general:Resources")},
-            {key: "/certs", title: i18next.t("general:Certs")},
-            {key: "/keys", title: i18next.t("general:Keys")},
-          ],
-        },
-        {
-          key: "/roles-top",
-          title: i18next.t("general:Authorization"),
-          children: [
-            {key: "/roles", title: i18next.t("general:Roles")},
-            {key: "/permissions", title: i18next.t("general:Permissions")},
-            {key: "/models", title: i18next.t("general:Models")},
-            {key: "/adapters", title: i18next.t("general:Adapters")},
-            {key: "/enforcers", title: i18next.t("general:Enforcers")},
-          ],
-        },
-        {
-          key: "/sessions-top",
-          title: i18next.t("general:Auditing"),
-          children: [
-            {key: "/sessions", title: i18next.t("general:Sessions")},
-            {key: "/records", title: i18next.t("general:Records")},
-            {key: "/tokens", title: i18next.t("general:Tokens")},
-            {key: "/verifications", title: i18next.t("general:Verifications")},
-          ],
-        },
-        {
-          key: "/admin-top",
-          title: i18next.t("general:Admin"),
-          children: [
-            {key: "/sysinfo", title: i18next.t("general:System Info")},
-            {key: "/settings", title: i18next.t("general:Global Settings")},
-          ],
-        },
-      ],
+      children: getAllNavGroups().map((group) => ({
+        key: `${group.key}-top`,
+        title: group.label,
+        children: group.items.map((item) => ({key: item.key, title: item.label})),
+      })),
     },
   ];
+}
+
+/**
+ * The stored keys with the branches worked out again from their pages: the groups
+ * have been rearranged since some organizations were saved, and "all" alone
+ * stands for every page.
+ */
+function withBranches(checkedKeys: string[]): string[] {
+  const all = checkedKeys.includes("all");
+  const checked = new Set(checkedKeys);
+  getAllNavGroups().forEach((group) => {
+    if (all) {
+      group.items.forEach((item) => checked.add(item.key));
+    }
+    if (group.items.every((item) => checked.has(item.key))) {
+      checked.add(`${group.key}-top`);
+    }
+  });
+  return [...checked];
 }
 
 /** the header buttons an organization can hide, port of web/src/common/WidgetItemTree.js */
@@ -101,7 +60,7 @@ export function NavItemTree({checkedKeys, onCheck, disabled}: ItemTreeProps) {
   return (
     <CheckboxTree
       nodes={getNavItemNodes()}
-      checkedKeys={checkedKeys}
+      checkedKeys={withBranches(checkedKeys)}
       onCheck={onCheck}
       disabled={disabled}
       defaultExpandedKeys={["all"]}

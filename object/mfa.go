@@ -17,8 +17,8 @@ package object
 import (
 	"fmt"
 
+	"github.com/LeanFoundry/door/util"
 	"github.com/beego/beego/v2/core/logs"
-	"github.com/casdoor/casdoor/util"
 )
 
 type MfaProps struct {

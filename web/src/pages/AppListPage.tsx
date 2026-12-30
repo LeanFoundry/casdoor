@@ -57,7 +57,7 @@ export default function AppListPage() {
       );
 
   const items: GridCardItem[] = filtered.map((application: any) => ({
-    // the card opens the application itself, not Casdoor's sign-in page
+    // the card opens the application itself, not Door's sign-in page
     link: application.homepageUrl === "<custom-url>" ? account?.homepage ?? "" : application.homepageUrl,
     name: application.displayName || application.name,
     description: application.description,
@@ -71,7 +71,7 @@ export default function AppListPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={i18next.t("general:Apps")} />
+      <PageHeader title={i18next.t("general:My apps")} />
       {allTags.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {allTags.map((tag) => {

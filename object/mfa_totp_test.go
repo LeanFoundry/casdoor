@@ -75,7 +75,7 @@ func TestTotpMfaInitiate_WithCustomIssuer(t *testing.T) {
 
 func TestTotpMfaInitiate_WithEmptyIssuer(t *testing.T) {
 	totpMfa := NewTotpMfaUtil(nil)
-	// Test with empty issuer (should default to "Casdoor")
+	// Test with empty issuer (should default to "SSO")
 	mfaProps, err := totpMfa.Initiate("test/user", "")
 	if err != nil {
 		t.Errorf("Initiate failed: %v", err)

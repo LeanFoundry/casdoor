@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/casdoor/casdoor/util"
+	"github.com/LeanFoundry/door/util"
 )
 
 func DumpToFile(filePath string) error {

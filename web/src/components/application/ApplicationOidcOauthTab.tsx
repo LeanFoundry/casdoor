@@ -19,7 +19,7 @@ const GRANT_TYPES = [
   {value: "id_token", label: "ID Token"},
   {value: "refresh_token", label: "Refresh Token"},
   {value: "urn:ietf:params:oauth:grant-type:device_code", label: "Device Code"},
-  {value: "urn:casdoor:params:oauth:grant-type:verification-code", label: "Verification Code"},
+  {value: "urn:door:params:oauth:grant-type:verification-code", label: "Verification Code"},
 ];
 const TOKEN_FORMATS = ["JWT", "JWT-Empty", "JWT-Custom", "JWT-Standard"];
 const TOKEN_SIGNING_METHODS = ["RS256", "RS512", "ES256", "ES512", "ES384"];

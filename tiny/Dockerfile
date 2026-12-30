@@ -14,13 +14,13 @@ RUN go mod download
 COPY . .
 ARG TARGETOS TARGETARCH VERSION=dev COMMIT=unknown
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /server \
-    -ldflags="-w -s -X github.com/casdoor/casdoor/util.Version=$VERSION -X github.com/casdoor/casdoor/util.CommitId=$COMMIT" .
+    -ldflags="-w -s -X github.com/LeanFoundry/door/util.Version=$VERSION -X github.com/LeanFoundry/door/util.CommitId=$COMMIT" .
 
 FROM alpine:3.22
-# /data holds SQLite, /files the uploads of a Local File System provider; volumes mounted there start writable
+# /data holds the database, /files the uploads of a Local File System provider; volumes mounted there start writable
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata \
-    && adduser -D -u 1000 casdoor \
-    && install -d -o casdoor -g casdoor /data /files /logs
+    && adduser -D -u 1000 door \
+    && install -d -o door -g door /data /files /logs
 COPY LICENSE /LICENSE
 COPY tiny/app.conf /conf/app.conf
 COPY --from=server /server /server

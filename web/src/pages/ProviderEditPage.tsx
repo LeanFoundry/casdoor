@@ -341,7 +341,7 @@ export default function ProviderEditPage() {
       patch.customTokenUrl = "https://example.com/api/login/oauth/access_token";
       patch.customUserInfoUrl = "https://example.com/api/userinfo";
     } else if (value === "ALTCHA" && !provider.clientSecret) {
-      // the HMAC key Casdoor signs its own challenges with
+      // the HMAC key Door signs its own challenges with
       patch.clientSecret = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
     }
     if (nameNotUserEdited) {

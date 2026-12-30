@@ -47,7 +47,7 @@ import * as Setting from "@/lib/setting";
 
 /** the value a Radix tab needs for the account item whose `tab` is the empty string */
 const DEFAULT_TAB = "__default__";
-// Casdoor is used for sign-in only: these rows come first, in this order, and every
+// Door is used for sign-in only: these rows come first, in this order, and every
 // other row goes into a section that starts collapsed.
 const MAIN_SECTIONS: [string, string[]][] = [
   ["cert:Account", ["Organization", "Name", "Display name", "Email", "Groups", "Is admin", "Is forbidden"]],
@@ -200,7 +200,7 @@ export default function UserEditPage({self}: {self?: boolean} = {}) {
           reloadAccount();
         }
         if (exitAfterSave) {
-          // Casdoor can send a user here to complete their profile and hand them
+          // Door can send a user here to complete their profile and hand them
           // back afterwards; without that the user list is admin-only, so a plain
           // user goes home instead.
           if (returnUrl) {
